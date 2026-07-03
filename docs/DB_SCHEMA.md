@@ -44,6 +44,11 @@
 - `as_chat_sessions`
 - `as_chat_messages`
 - `llm_generations`
+- `manufacturer_sources`
+- `manufacturer_posts`
+- `recommendation_events`
+- `recommendation_model_versions`
+- `recommendation_shadow_scores`
 
 `deleted_at` 적용 테이블:
 
@@ -55,6 +60,8 @@
 - `benchmark_summaries`
 - `as_tickets`
 - `as_chat_sessions`
+- `manufacturer_sources`
+- `manufacturer_posts`
 
 ## enum/status 규칙
 
@@ -71,9 +78,14 @@ DB와 API의 enum/status 값은 대문자 `SNAKE_CASE`를 사용한다. UI 문�
 | AS ticket status | `OPEN`, `ASSIGNED`, `IN_PROGRESS`, `RESOLVED`, `CLOSED`, `CANCELLED` |
 | AS chat session status | `ACTIVE`, `ARCHIVED` |
 | AS chat message role | `USER`, `ASSISTANT` |
+| Recommendation event type | `IMPRESSION`, `CLICK`, `DETAIL_VIEW`, `SAVE`, `CHANGE_ADOPTED`, `ADD_BUILD_TO_DRAFT`, `ORDER_INTENT`, `REJECT`, `CHANGE_REVERTED`, `AS_CONFIRMED_NEGATIVE` |
+| Recommendation model status | `CANDIDATE`, `SHADOW`, `ACTIVE`, `RETIRED`, `FAILED` |
 | Log upload status | `UPLOADED`, `PROCESSING`, `FAILED` |
 | Price alert status | `ACTIVE`, `TRIGGERED`, `DISABLED` |
 | Price job status | `QUEUED`, `RUNNING`, `SUCCEEDED`, `FAILED`, `CANCELLED` |
+| Manufacturer source type | `NEWS`, `PRODUCT_RELEASE`, `SUPPORT_NEWS`, `RSS`, `SITEMAP` |
+| Manufacturer source status | `ACTIVE`, `PAUSED`, `ERROR` |
+| Manufacturer post classification status | `PENDING`, `PRODUCT_CANDIDATE`, `IGNORED`, `FAILED` |
 
 `SUMMARY_READY`는 요약 생성 완료 중간 상태이고, `SUCCEEDED`는 Agent 전체 완료 최종 상태다.
 
@@ -92,7 +104,7 @@ MVP 기준 결정값:
 | from | to | actor | 허용 여부 | 실패 시 API status code | audit log 기록 여부 |
 |---|---|---|---|---|---|
 | `-` | `QUEUED` | USER 또는 SYSTEM | yes | - | no |
-| `QUEUED` | `RUNNING` | Agent runner 또는 `POST /api/agent/sessions/{id}/run` | yes | - | no |
+| `QUEUED` | `RUNNING` | Agent runner 또는 `POST /api/ai/agent-sessions/{id}/run` | yes | - | no |
 | `RUNNING` | `RAG_SEARCHED` | system | yes | - | no |
 | `RAG_SEARCHED` | `TOOLS_CALLED` | system | yes | - | no |
 | `TOOLS_CALLED` | `SUMMARY_READY` | system | yes | - | no |
@@ -423,6 +435,14 @@ Index:
 - index: `parts.name`
 - index: `parts.deleted_at`
 
+관리자 운영 규칙:
+
+- `/api/admin/parts` 수동 생성은 기본 `INACTIVE` 초안이다.
+- `ACTIVE` 전환은 카테고리별 Tool 필수 스펙이 있을 때만 가능하다. 서버는 `attributes.toolReady`를 validator 결과로 계산하며 관리자가 직접 토글하지 않는다.
+- 필수 스펙이 부족하면 `ACTIVE` 전환은 `400 VALIDATION_ERROR`로 실패하고, `missingRequiredFields`를 관리자 DTO에 표시한다.
+- `DELETE /api/admin/parts/{id}`는 `deleted_at`만 채우는 soft delete다. soft delete된 row는 사용자 `/api/parts`, 추천, Tool 대상에서 제외한다.
+- `POST /api/admin/parts/{id}/restore`는 `deleted_at = NULL`, `status = 'INACTIVE'`로 복구한다.
+
 ### price_snapshots
 
 목적: 부품 가격 수집 이력을 저장한다.
@@ -434,14 +454,18 @@ Owner: 2번
 | `id` | `BIGINT` | no | - | 내부 PK |
 | `part_id` | `BIGINT` | no | `parts.id` | 부품 |
 | `price` | `INTEGER` | no | - | 수집 가격 |
-| `source` | `VARCHAR(100)` | no | - | 출처 |
+| `source` | `VARCHAR(100)` | no | - | 출처. 예: `NAVER_SHOPPING_SEARCH`, `DANAWA_BACKUP`, `DANAWA_PRICE_TREND`, `MANUAL_CURRENT_LINEUP`, `ADMIN_MANUAL` |
 | `collected_at` | `TIMESTAMPTZ` | no | - | 수집 시각 |
-| `raw_payload` | `JSONB` | yes | - | 수집 원문 요약 |
+| `raw_payload` | `JSONB` | yes | - | 수집 원문 요약. `DANAWA_PRICE_TREND`는 `range`, `pointType`, `label`, `sourceUrl`, `productCode`, `selectorVersion`, `capturedAt`을 저장 |
 
 Index:
 
 - index: `price_snapshots.part_id`
 - index: `(part_id, collected_at)`
+- index: `(part_id, source, collected_at)`
+- partial unique: `source = 'DANAWA_PRICE_TREND'`인 row는 `(part_id, source, collected_at)` 중복을 허용하지 않는다.
+
+`ADMIN_MANUAL` source는 관리자가 대표 가격을 보정할 때만 저장한다. 이 작업은 같은 transaction에서 `parts.price`를 함께 갱신하며, 보정 사유와 이전/이후 가격은 `raw_payload`에 남긴다.
 
 ### part_external_offers
 
@@ -455,7 +479,7 @@ Index:
 |---|---|---:|---|---|
 | `id` | `BIGINT` | no | - | 내부 PK |
 | `part_id` | `BIGINT` | no | `parts.id` | 대상 부품 |
-| `source` | `VARCHAR(100)` | no | - | `NAVER_SHOPPING_SEARCH` 등 외부 출처 |
+| `source` | `VARCHAR(100)` | no | - | `NAVER_SHOPPING_SEARCH`, `DANAWA_BACKUP`, `ADMIN_MANUAL` 등 출처 |
 | `search_query` | `VARCHAR(255)` | no | - | 갱신에 사용한 검색어 |
 | `title` | `VARCHAR(500)` | yes | - | 외부 상품명 |
 | `image_url` | `TEXT` | yes | - | 상품 이미지 URL |
@@ -467,6 +491,8 @@ Index:
 | `created_at` | `TIMESTAMPTZ` | no | - | 생성 시각 |
 | `updated_at` | `TIMESTAMPTZ` | yes | - | 수정 시각 |
 | `deleted_at` | `TIMESTAMPTZ` | yes | - | soft delete |
+
+`ADMIN_MANUAL` offer는 이미지, 공급처, 구매 URL, 외부 후보가를 관리자가 보정할 때 사용한다. 이 값은 대표 offer 후보이며 `parts.price`를 직접 바꾸지 않는다. 대표 가격 변경은 `price_snapshots.source = 'ADMIN_MANUAL'`을 동반하는 별도 API만 허용한다.
 
 Index:
 
@@ -525,7 +551,7 @@ Index:
 | `published_part_id` | `BIGINT` | yes | `parts.id` | 게시된 내부 자산 |
 | `source` | `VARCHAR(100)` | no | - | 외부 출처 |
 | `category` | `VARCHAR(50)` | no | - | 후보 category |
-| `source_product_key` | `VARCHAR(500)` | no | - | 외부 검색 결과 중복 제거 키 |
+| `source_product_key` | `VARCHAR(500)` | no | - | 서버 생성 외부 후보 중복 제거 키. 관리자 입력 대상이 아니며 후보 생성, offer 재검색, legacy 보정 시 서버가 유지/생성한다. |
 | `search_query` | `VARCHAR(255)` | no | - | 후보를 발견한 검색어 |
 | `title` | `VARCHAR(500)` | no | - | 외부 상품명 |
 | `manufacturer_guess` | `VARCHAR(100)` | yes | - | 외부 결과 기반 제조사 후보 |
@@ -543,13 +569,157 @@ Index:
 
 Index:
 
-- unique: active 상태에서는 `(source, category, source_product_key)` 중복을 허용하지 않는다.
+- unique: active 상태에서는 `(source, category, source_product_key)` 중복을 허용하지 않는다. 이 키는 서버 책임이며 관리자 후보 보정 API는 값을 받지 않는다.
 - index: `part_catalog_candidates.category`
 - index: `part_catalog_candidates.candidate_status`
 - index: `part_catalog_candidates.refresh_job_id`
 - index: `part_catalog_candidates.published_part_id`
 - index: `part_catalog_candidates.last_seen_at`
 - index: `part_catalog_candidates.deleted_at`
+
+### part_alias_rules
+
+목적: 자연어 alias와 내부 표준 스펙 값을 연결한다. 예: `5070티아이 -> RTX_5070_TI`, `골드 파워 -> GOLD`.
+
+주 owner: 2번
+
+협업자: 3번, 5번
+
+| 컬럼명 | 타입 | nullable | FK | 설명 |
+|---|---|---:|---|---|
+| `id` | `BIGINT` | no | - | 내부 PK |
+| `public_id` | `UUID` | no | - | 외부 ID |
+| `category` | `VARCHAR(50)` | no | - | 부품 카테고리 |
+| `target_field` | `VARCHAR(80)` | no | - | 정규화 대상 필드. 예: `gpuClass`, `efficiency`, `rank` |
+| `alias_text` | `VARCHAR(255)` | no | - | 사용자/외부 자료에서 발견한 표현 |
+| `canonical_value` | `VARCHAR(255)` | no | - | 내부 표준 값 |
+| `status` | `VARCHAR(30)` | no | - | `ACTIVE`, `IGNORED`, `DELETED` |
+| `source` | `VARCHAR(80)` | no | - | 생성 출처 |
+| `note` | `TEXT` | yes | - | 운영자 메모 |
+| `created_at` | `TIMESTAMPTZ` | no | - | 생성 시각 |
+| `updated_at` | `TIMESTAMPTZ` | yes | - | 수정 시각 |
+| `deleted_at` | `TIMESTAMPTZ` | yes | - | soft delete |
+
+Index:
+
+- unique: active 상태에서는 `(category, target_field, alias_text)` 중복을 허용하지 않는다.
+- index: `part_alias_rules.category`, `part_alias_rules.target_field`, `part_alias_rules.status`
+
+### part_alias_review_items
+
+목적: AI 추천/후보 수집 중 alias 파싱 실패, rank 계산 불가, 필수 스펙 누락 같은 운영 보정 대상을 쌓는다.
+
+주 owner: 2번
+
+협업자: 3번, 5번
+
+| 컬럼명 | 타입 | nullable | FK | 설명 |
+|---|---|---:|---|---|
+| `id` | `BIGINT` | no | - | 내부 PK |
+| `public_id` | `UUID` | no | - | 외부 ID |
+| `source_type` | `VARCHAR(50)` | no | - | `PART_ATTRIBUTE`, `USER_QUERY`, `NAVER_CANDIDATE`, `MANUFACTURER_POST`, `AI_BUILD_CHAT` |
+| `category` | `VARCHAR(50)` | yes | - | 관련 카테고리 |
+| `target_field` | `VARCHAR(80)` | yes | - | 보정 대상 필드 |
+| `alias_text` | `VARCHAR(255)` | yes | - | 발견 표현 |
+| `raw_value` | `VARCHAR(255)` | yes | - | 원본값 |
+| `canonical_suggestion` | `VARCHAR(255)` | yes | - | 제안 표준값 |
+| `part_id` | `BIGINT` | yes | `parts.id` | 관련 부품 |
+| `part_catalog_candidate_id` | `BIGINT` | yes | `part_catalog_candidates.id` | 관련 후보 |
+| `manufacturer_post_id` | `BIGINT` | yes | `manufacturer_posts.id` | 관련 게시글 |
+| `message` | `TEXT` | yes | - | 검수 사유 |
+| `status` | `VARCHAR(30)` | no | - | `OPEN`, `RESOLVED`, `IGNORED` |
+| `resolution_note` | `TEXT` | yes | - | 처리 메모 |
+| `resolved_alias_rule_id` | `BIGINT` | yes | `part_alias_rules.id` | 해결 시 생성/연결된 rule |
+| `raw_payload` | `JSONB` | no | - | 당시 입력 context |
+| `created_at` | `TIMESTAMPTZ` | no | - | 생성 시각 |
+| `updated_at` | `TIMESTAMPTZ` | yes | - | 수정 시각 |
+| `deleted_at` | `TIMESTAMPTZ` | yes | - | soft delete |
+
+Index:
+
+- unique: 열린 검수 항목은 `source_type`, `category`, `target_field`, `alias_text`, `raw_value` 조합으로 중복 생성하지 않는다.
+- index: `part_alias_review_items.status`, `part_alias_review_items.category`, `part_alias_review_items.created_at`
+
+정책:
+
+- AI 엔진은 추천 응답을 위해 이 테이블에 검수 항목만 남기며 `quote_drafts`, `parts`, `part_catalog_candidates`를 직접 수정하지 않는다.
+- 해결 API는 alias rule을 생성하거나 갱신하고 review item을 `RESOLVED`로 닫는다. 무시 API는 `IGNORED`로 닫는다.
+- 이 큐는 관리자 운영 backlog이며 사용자 화면에는 노출하지 않는다.
+
+### manufacturer_sources
+
+목적: 공식 제조사 신제품/뉴스/릴리즈 페이지 감시 대상을 저장한다. 이 테이블은 사용자 요청 중 조회되지 않고 관리자 scan 또는 비활성 기본 스케줄러에서만 사용한다.
+
+주 owner: 2번
+
+협업자: 3번, 5번
+
+| 컬럼명 | 타입 | nullable | FK | 설명 |
+|---|---|---:|---|---|
+| `id` | `BIGINT` | no | - | 내부 PK |
+| `public_id` | `UUID` | no | - | 외부 ID |
+| `manufacturer` | `VARCHAR(100)` | no | - | 제조사명 |
+| `category_scope` | `VARCHAR(50)` | no | - | `ALL` 또는 감시 category |
+| `source_type` | `VARCHAR(50)` | no | - | `NEWS`, `PRODUCT_RELEASE`, `SUPPORT_NEWS`, `RSS`, `SITEMAP` |
+| `source_url` | `TEXT` | no | - | 공식 제조사 source URL |
+| `enabled` | `BOOLEAN` | no | - | scan 대상 여부 |
+| `poll_interval_minutes` | `INTEGER` | no | - | 권장 scan 주기 |
+| `last_checked_at` | `TIMESTAMPTZ` | yes | - | 마지막 scan 시각 |
+| `last_etag` | `VARCHAR(255)` | yes | - | HTTP ETag |
+| `last_modified` | `VARCHAR(255)` | yes | - | HTTP Last-Modified |
+| `last_content_hash` | `VARCHAR(128)` | yes | - | source 본문 hash |
+| `parser_config` | `JSONB` | yes | - | source별 selector/파싱 설정 |
+| `status` | `VARCHAR(30)` | no | - | `ACTIVE`, `PAUSED`, `ERROR` |
+| `error_summary` | `TEXT` | yes | - | 마지막 scan 실패 요약 |
+| `created_at` | `TIMESTAMPTZ` | no | - | 생성 시각 |
+| `updated_at` | `TIMESTAMPTZ` | yes | - | 수정 시각 |
+| `deleted_at` | `TIMESTAMPTZ` | yes | - | soft delete |
+
+Index:
+
+- unique: active 상태에서는 `source_url` 중복을 허용하지 않는다.
+- index: `manufacturer_sources.enabled`
+- index: `manufacturer_sources.manufacturer`
+- index: `manufacturer_sources.category_scope`
+- index: `manufacturer_sources.deleted_at`
+
+### manufacturer_posts
+
+목적: `manufacturer_sources` scan 결과 새로 발견한 공식 게시글을 저장한다. 게시글은 신제품 후보인지 분류되며, 후보로 판단되면 네이버 검색을 통해 `part_catalog_candidates`와 연결된다.
+
+주 owner: 2번
+
+협업자: 3번, 5번
+
+| 컬럼명 | 타입 | nullable | FK | 설명 |
+|---|---|---:|---|---|
+| `id` | `BIGINT` | no | - | 내부 PK |
+| `public_id` | `UUID` | no | - | 외부 ID |
+| `manufacturer_source_id` | `BIGINT` | no | `manufacturer_sources.id` | 감지 source |
+| `created_catalog_candidate_id` | `BIGINT` | yes | `part_catalog_candidates.id` | 생성된 후보 |
+| `external_url` | `TEXT` | no | - | 공식 게시글 URL |
+| `title` | `VARCHAR(500)` | no | - | 공식 게시글 제목 |
+| `published_at` | `TIMESTAMPTZ` | yes | - | 게시 시각 |
+| `content_hash` | `VARCHAR(128)` | no | - | 게시글 식별 hash |
+| `excerpt` | `TEXT` | yes | - | 게시글 요약 |
+| `raw_payload` | `JSONB` | yes | - | 공식 게시글, 분류 결과, 네이버 후보 생성 결과 |
+| `classification_status` | `VARCHAR(30)` | no | - | `PENDING`, `PRODUCT_CANDIDATE`, `IGNORED`, `FAILED` |
+| `detected_category` | `VARCHAR(50)` | yes | - | 감지 category |
+| `detected_product_name` | `VARCHAR(255)` | yes | - | 감지 제품명 |
+| `confidence` | `NUMERIC(5,4)` | yes | - | 0~1 신뢰도 |
+| `created_at` | `TIMESTAMPTZ` | no | - | 생성 시각 |
+| `updated_at` | `TIMESTAMPTZ` | yes | - | 수정 시각 |
+| `deleted_at` | `TIMESTAMPTZ` | yes | - | soft delete |
+
+Index:
+
+- unique: active 상태에서는 `(manufacturer_source_id, external_url)` 중복을 허용하지 않는다.
+- index: `manufacturer_posts.manufacturer_source_id`
+- index: `manufacturer_posts.classification_status`
+- index: `manufacturer_posts.detected_category`
+- index: `manufacturer_posts.created_catalog_candidate_id`
+- index: `manufacturer_posts.created_at`
+- index: `manufacturer_posts.deleted_at`
 
 ### price_alerts
 
@@ -632,6 +802,17 @@ Index:
 
 Owner: 2번
 
+운영 규칙:
+
+- `score`는 카테고리 내부 비교용 normalized score다. CPU 90점과 PSU 90점을 서로 직접 비교하지 않는다.
+- CPU/GPU/RAM/STORAGE는 공개 벤치마크 또는 공개 성능 자료와 저장된 부품 스펙을 함께 참고한다.
+- MOTHERBOARD/PSU/CASE/COOLER는 성능 벤치마크가 아니라 공식 스펙 기반 적합도 점수로 기록한다.
+- 사용자에게 정확 FPS, 렌더링 개선율, 구매 결과 보장을 표현하지 않는다.
+- 최신 공용 seed는 `benchmark_key = normalized-fit-v1:{part_public_id}` 형식을 사용한다.
+- `metadata`에는 최소 `category`, `workload`, `sourceName`, `sourceUrl`, `rawScore`, `normalizedFormula`, `sourceCheckedAt`, `metadataVersion`, `scoreScope`, `guaranteePolicy`를 둔다.
+- CPU/GPU는 공개 원점수를 `metadata.rawBenchmarks`에 별도 저장한다. 예: `PassMark CPU Mark`, `PassMark Single Thread Rating`, `3DMark Steel Nomad DX12 Graphics Score`.
+- `metadata.rawBenchmarkCoverage = PUBLIC_RAW_BENCHMARK_SEEDED`는 해당 row가 공개 raw benchmark를 포함한다는 뜻이다.
+
 | 컬럼명 | 타입 | nullable | FK | 설명 |
 |---|---|---:|---|---|
 | `id` | `BIGINT` | no | - | 내부 PK |
@@ -649,6 +830,96 @@ Index:
 - unique: `benchmark_summaries.benchmark_key`
 - index: `benchmark_summaries.part_id`
 - index: `benchmark_summaries.deleted_at`
+
+### game_fps_benchmarks
+
+목적: 특정 게임에서 공개 확인된 CPU/GPU 조합별 FPS 참고값을 저장한다.
+
+Owner: 2번
+
+운영 규칙:
+
+- `avg_fps`, `one_percent_low_fps`는 공개 출처 기반 참고값이며 정확 FPS 보장이 아니다.
+- seed는 수동 확인만 허용한다. 외부 사이트 자동 크롤링/대량 추출 결과를 넣지 않는다.
+- `metadata.hardwareScope`로 `EXACT_PUBLIC_SESSION`, `GPU_COMPARISON_WITH_SELECTED_CPU` 같은 출처 범위를 표시한다.
+- `metadata.sourceCapturedText`, `sourceAccessMethod`, `driverVersion`, `gameVersion`, `upscaling`, `frameGeneration`, `evidenceExactness`를 보존한다. 출처가 제공하지 않는 값은 `UNKNOWN`으로 명시한다.
+- 3번 AI/RAG와 performance Tool은 이 테이블을 읽어 사용자에게 게임별 체감 근거를 설명할 수 있다.
+- Tool/AI는 `evidenceExactness`와 match flag를 확인해 정확 FPS처럼 단정하지 않는다.
+
+| 컬럼명 | 타입 | nullable | FK | 설명 |
+|---|---|---:|---|---|
+| `id` | `BIGINT` | no | - | 내부 PK |
+| `public_id` | `UUID` | no | - | 외부 ID |
+| `game_title` | `VARCHAR(160)` | no | - | 표시 게임명 |
+| `game_key` | `VARCHAR(120)` | no | - | 검색/매칭용 게임 key |
+| `cpu_part_id` | `BIGINT` | yes | `parts.id` | 기준 CPU |
+| `gpu_part_id` | `BIGINT` | yes | `parts.id` | 기준 GPU |
+| `ram_gb` | `INTEGER` | yes | - | 기준 RAM 용량 |
+| `resolution` | `VARCHAR(30)` | no | - | FHD/QHD/4K |
+| `graphics_preset` | `VARCHAR(80)` | no | - | 옵션 프리셋 |
+| `avg_fps` | `NUMERIC(10,2)` | no | - | 평균 FPS |
+| `one_percent_low_fps` | `NUMERIC(10,2)` | yes | - | 1% Low FPS |
+| `source_name` | `VARCHAR(120)` | no | - | 출처명 |
+| `source_url` | `TEXT` | no | - | 출처 URL |
+| `source_checked_at` | `DATE` | no | - | 확인일 |
+| `confidence` | `VARCHAR(30)` | no | - | LOW/MEDIUM/HIGH |
+| `metadata` | `JSONB` | yes | - | 원 출처 하드웨어명, 별칭, 주의사항 |
+| `created_at` | `TIMESTAMPTZ` | no | - | 생성 시각 |
+| `updated_at` | `TIMESTAMPTZ` | yes | - | 수정 시각 |
+| `deleted_at` | `TIMESTAMPTZ` | yes | - | soft delete |
+
+Index:
+
+- unique: `game_fps_benchmarks.public_id`
+- unique partial: `game_key`, `cpu_part_id`, `gpu_part_id`, `ram_gb`, `resolution`, `graphics_preset`, `source_name`
+- index: `game_fps_benchmarks.game_key`, `resolution`
+- index: `game_fps_benchmarks.cpu_part_id`
+- index: `game_fps_benchmarks.gpu_part_id`
+- index: `game_fps_benchmarks.metadata->gpuClass`
+- index: `game_fps_benchmarks.metadata->cpuClass`
+
+Constraint:
+
+- `resolution IN ('FHD', 'QHD', '4K')`
+
+### game_fps_coverage_targets
+
+목적: `game_fps_benchmarks`에 실제 FPS 값을 임의로 만들지 않고, 내부 추천 품질에 필요한 coverage 목표와 누락 상태를 추적한다.
+
+Owner: 2번
+
+운영 규칙:
+
+- 이 테이블은 FPS 값 저장소가 아니다. 수집해야 할 대상 목록이다.
+- `status=NEEDS_SOURCE`는 공개 출처 확인 후 seed 보강이 필요하다는 뜻이다.
+- 실제 FPS row가 들어오면 `game_fps_coverage_status`, `game_fps_coverage_gaps` view에서 충족 여부가 자동 계산된다.
+- 누락 target은 사용자/API 응답으로 반환하지 않는다. 운영자는 `game_fps_coverage_gaps` view 또는 `tools/check_game_fps_seed_quality.sql`로 다음 수동 seed 대상을 확인한다.
+- 관리자 `/api/admin/parts/quality-report`는 `parts.status=ACTIVE` 기준으로 `benchmark_summaries`, `game_fps_coverage_gaps`, `part_alias_review_items`를 읽어 누락 현황을 집계한다. 이 API는 읽기 전용이며 사용자 `/api/parts` 응답에 gap/누락 문구를 섞지 않는다.
+- quality report의 필수 스펙 누락 기준은 ToolCheckService 실제 판정 필드에 맞춘다. CPU는 `socket`, `wattage|tdpW`, MOTHERBOARD는 `socket`, `memoryType`, RAM은 `memoryType`, GPU는 `gpuClass`, `lengthMm`, `wattage`, `requiredSystemPowerW`, `vramGb`, PSU는 `capacityW`, CASE는 `maxGpuLengthMm`, `maxCpuCoolerHeightMm`, COOLER는 `socketSupport`, `heightMm|coolerHeightMm`를 본다. STORAGE는 ToolCheckService가 직접 요구하는 속성 필드가 없으므로 benchmark/FPS coverage 쪽에서 품질을 관리한다.
+
+| 컬럼명 | 타입 | nullable | FK | 설명 |
+|---|---|---:|---|---|
+| `id` | `BIGINT` | no | - | 내부 PK |
+| `public_id` | `UUID` | no | - | 외부 ID |
+| `target_type` | `VARCHAR(40)` | no | - | GAME_RESOLUTION/GPU_CLASS_GAME/CPU_CLASS_GAME |
+| `game_title` | `VARCHAR(160)` | no | - | 표시 게임명 |
+| `game_key` | `VARCHAR(120)` | no | - | 검색/매칭용 게임 key |
+| `resolution` | `VARCHAR(30)` | yes | - | FHD/QHD/4K |
+| `graphics_preset` | `VARCHAR(80)` | yes | - | 옵션 프리셋 |
+| `gpu_class` | `VARCHAR(80)` | yes | - | RTX_5090 등 내부 GPU class |
+| `cpu_class` | `VARCHAR(80)` | yes | - | RYZEN_9_9950X3D 등 내부 CPU class |
+| `priority` | `VARCHAR(20)` | no | - | P0/P1/P2 |
+| `status` | `VARCHAR(30)` | no | - | NEEDS_SOURCE/SEEDED/DEFERRED |
+| `reason` | `TEXT` | no | - | 수집 필요 이유 |
+| `metadata` | `JSONB` | yes | - | target policy, seed rule |
+| `created_at` | `TIMESTAMPTZ` | no | - | 생성 시각 |
+| `updated_at` | `TIMESTAMPTZ` | yes | - | 수정 시각 |
+| `deleted_at` | `TIMESTAMPTZ` | yes | - | soft delete |
+
+View:
+
+- `game_fps_coverage_status`: target별 matched row 수, exact preset row 수, coverage status 계산
+- `game_fps_coverage_gaps`: `coverage_status='GAP'`만 노출
 
 ### agent_sessions
 
@@ -730,7 +1001,7 @@ Owner: 3번
 | `summary` | `TEXT` | no | - | 근거 요약 |
 | `score` | `NUMERIC(8,5)` | yes | - | 검색 점수 |
 | `embedding` | `VECTOR(1536)` | yes | - | pgvector embedding |
-| `metadata` | `JSONB` | yes | - | source URL, chunk 위치 등 |
+| `metadata` | `JSONB` | yes | - | source URL, chunk 위치, embedding/retrieval metadata 등 |
 | `created_at` | `TIMESTAMPTZ` | no | - | 생성 시각 |
 
 Index:
@@ -739,7 +1010,15 @@ Index:
 - index: `rag_evidence.agent_session_id`
 - index: `rag_evidence.source_id`
 - index: `rag_evidence.score`
-- vector index는 pgvector 준비 후 별도 Flyway에서 검토
+- hnsw vector index: `embedding vector_cosine_ops` where `agent_session_id IS NULL AND embedding IS NOT NULL`
+
+Embedding 정책:
+
+- reusable chunk는 `agent_session_id IS NULL`인 row다.
+- `embedding`은 Flyway가 아니라 관리자 백필 API가 생성한다.
+- 기본 모델은 `text-embedding-3-small`, 기본 차원은 `1536`이다.
+- `metadata.embeddingModel`, `metadata.embeddingDimensions`, `metadata.embeddingTextHash`, `metadata.embeddingUpdatedAt`으로 백필 상태를 추적한다.
+- Agent 실행 중 복사된 세션별 evidence에는 원본 chunk의 `source_id`, `summary`, `chunk_text`와 함께 `metadata.sourceEvidenceId`, `metadata.retrievalMode`, `metadata.vectorScore`, `metadata.keywordScore`를 남긴다.
 
 ### agent_log_uploads
 
@@ -892,7 +1171,7 @@ Owner: 3번
 | `id` | `BIGINT` | no | - | 내부 PK |
 | `public_id` | `UUID` | no | - | 외부 ID |
 | `agent_session_id` | `BIGINT` | no | `agent_sessions.id` | LLM 호출이 속한 Agent 세션 |
-| `ai_profile` | `VARCHAR(60)` | no | - | `AS_CHAT_FAST`, `AS_CHAT_NANO_FAST`, `AS_CHAT_BALANCED`, `AS_CHAT_HIGH_QUALITY` |
+| `ai_profile` | `VARCHAR(60)` | no | - | `AS_CHAT_FAST`, `AS_CHAT_54_FAST`, `AS_CHAT_54_MINI_FAST`, `AS_CHAT_NANO_FAST`, `AS_CHAT_BALANCED`, `AS_CHAT_HIGH_QUALITY` |
 | `provider` | `VARCHAR(40)` | no | - | `openai` |
 | `model` | `VARCHAR(120)` | no | - | 실제 호출 모델 |
 | `reasoning_effort` | `VARCHAR(30)` | yes | - | reasoning effort |
@@ -908,7 +1187,7 @@ Owner: 3번
 | `schema_valid` | `BOOLEAN` | no | - | 응답 schema 검증 성공 여부 |
 | `error_code` | `VARCHAR(80)` | yes | - | 실패 코드 |
 | `error_message` | `TEXT` | yes | - | 실패 요약 |
-| `request_metadata` | `JSONB` | no | - | promptVersion, ragTopK, maxOutputTokens, recentMessageLimit 등 비민감 메타데이터 |
+| `request_metadata` | `JSONB` | no | - | promptVersion, ragTopK, maxOutputTokens, recentMessageLimit, `stageTimings` 등 비민감 메타데이터 |
 | `created_at` | `TIMESTAMPTZ` | no | - | 생성 시각 |
 
 Index:
@@ -924,7 +1203,97 @@ MVP 기준 결정값:
 - prompt 원문, API key, 원본 로그 전문은 저장하지 않는다.
 - AS Chat 사용자 요청 1회에는 기본적으로 profile 1개만 실행한다.
 - profile별 비교는 `tools/benchmark_as_chat_profiles.py`가 내부 검증 목적으로 순차 실행한다.
+- `request_metadata.stageTimings`에는 `firstEventMs`, `ragReadyMs`, `toolsReadyMs`, `llmRunningMs`, `llmOnlyLatencyMs`, `doneMs`를 저장한다. 별도 컬럼으로 분리하지 않는다.
 - 사용자 화면에는 `ai_profile`, token, latency를 표시하지 않는다. 관리자 상세와 보고서에서만 확인한다.
+
+### recommendation_events
+
+목적: 추천 노출, 클릭, 저장, 변경 적용, 거절, 관리자 확정 AS negative feedback을 학습용 이벤트로 저장한다.
+
+Owner: 3번
+
+| 컬럼명 | 타입 | nullable | FK | 설명 |
+|---|---|---:|---|---|
+| `id` | `BIGINT` | no | - | 내부 PK |
+| `public_id` | `UUID` | no | - | 외부 ID |
+| `user_id` | `BIGINT` | no | `users.id` | 이벤트 대상 사용자 |
+| `created_by_admin_id` | `BIGINT` | yes | `users.id` | AS feedback을 확정한 관리자 |
+| `event_type` | `VARCHAR(50)` | no | - | 추천 행동 또는 `AS_CONFIRMED_NEGATIVE` |
+| `label_score` | `NUMERIC(6,2)` | no | - | 학습 label 값 |
+| `source_surface` | `VARCHAR(80)` | no | - | `BUILD_CHAT`, `HOME_RECOMMENDED_PARTS`, `SELF_QUOTE`, `ADMIN_AS_FEEDBACK` 등 |
+| `recommendation_id` | `VARCHAR(160)` | yes | - | UI/AI 추천 stable id |
+| `build_id` | `BIGINT` | yes | `builds.id` | 저장된 build가 있는 경우 |
+| `part_id` | `BIGINT` | yes | `parts.id` | 관련 부품 |
+| `as_ticket_id` | `BIGINT` | yes | `as_tickets.id` | 관리자 확정 AS feedback |
+| `model_version_id` | `BIGINT` | yes | `recommendation_model_versions.id` | 관련 모델 버전 |
+| `category` | `VARCHAR(50)` | yes | - | 관련 부품 카테고리 |
+| `rank_position` | `INTEGER` | yes | - | 노출 순서 |
+| `idempotency_key` | `VARCHAR(180)` | yes | - | 중복 이벤트 방지 키 |
+| `event_payload` | `JSONB` | no | - | 비민감 메타데이터 |
+| `created_at` | `TIMESTAMPTZ` | no | - | 생성 시각 |
+
+MVP 기준 결정값:
+
+- AS 접수는 자동 negative label이 아니다.
+- `AS_CONFIRMED_NEGATIVE`는 관리자 확정 API로만 생성한다.
+- AS feedback 저장은 `as_tickets.status`, `cause_candidates`, `upgrade_candidates`를 수정하지 않는다.
+- 홈 하단 추천부품 노출/클릭/상세 이동 이벤트는 `source_surface=HOME_RECOMMENDED_PARTS`로 저장한다.
+- positive label은 `SAVE`, `CHANGE_ADOPTED`, `ADD_BUILD_TO_DRAFT`, `ORDER_INTENT`, weak positive는 `CLICK`, `DETAIL_VIEW`, negative는 `REJECT`, `CHANGE_REVERTED`, AS negative는 `AS_CONFIRMED_NEGATIVE`다.
+
+### recommendation_model_versions
+
+목적: batch 학습 또는 shadow scoring에서 사용한 reranker 모델 버전과 metric을 저장한다.
+
+Owner: 3번
+
+| 컬럼명 | 타입 | nullable | FK | 설명 |
+|---|---|---:|---|---|
+| `id` | `BIGINT` | no | - | 내부 PK |
+| `public_id` | `UUID` | no | - | 외부 ID |
+| `model_name` | `VARCHAR(120)` | no | - | `xgboost-reranker` |
+| `model_version` | `VARCHAR(120)` | no | - | 모델 버전 stable key |
+| `algorithm` | `VARCHAR(60)` | no | - | `XGBOOST` |
+| `artifact_path` | `TEXT` | yes | - | batch artifact 경로 |
+| `status` | `VARCHAR(30)` | no | - | `CANDIDATE`, `SHADOW`, `ACTIVE`, `RETIRED`, `FAILED` |
+| `trained_from` | `TIMESTAMPTZ` | yes | - | 학습 데이터 시작 |
+| `trained_to` | `TIMESTAMPTZ` | yes | - | 학습 데이터 종료 |
+| `metrics` | `JSONB` | no | - | 학습/검증 metric |
+| `feature_schema` | `JSONB` | no | - | feature 목록 |
+| `created_by` | `BIGINT` | yes | `users.id` | 학습 실행 관리자 |
+| `activated_at` | `TIMESTAMPTZ` | yes | - | active 전환 시각 |
+| `created_at` | `TIMESTAMPTZ` | no | - | 생성 시각 |
+| `deleted_at` | `TIMESTAMPTZ` | yes | - | soft delete |
+
+### recommendation_shadow_scores
+
+목적: 현재 서비스 추천 결과에 대해 외부 XGBoost scorer가 매긴 shadow score를 저장한다.
+
+Owner: 3번
+
+| 컬럼명 | 타입 | nullable | FK | 설명 |
+|---|---|---:|---|---|
+| `id` | `BIGINT` | no | - | 내부 PK |
+| `public_id` | `UUID` | no | - | 외부 ID |
+| `user_id` | `BIGINT` | yes | `users.id` | 요청 사용자 |
+| `model_version_id` | `BIGINT` | yes | `recommendation_model_versions.id` | scorer 모델 버전 |
+| `source_surface` | `VARCHAR(80)` | no | - | `BUILD_CHAT`, `HOME_RECOMMENDED_PARTS` |
+| `request_hash` | `VARCHAR(80)` | no | - | 요청/후보 fingerprint |
+| `candidate_type` | `VARCHAR(30)` | no | - | `BUILD`, `PART` |
+| `candidate_id` | `VARCHAR(180)` | no | - | 응답 내 stable 후보 id |
+| `part_id` | `BIGINT` | yes | `parts.id` | 후보가 부품인 경우 |
+| `score` | `NUMERIC(12,6)` | no | - | shadow score |
+| `rank_position` | `INTEGER` | yes | - | 기존 노출 순서 |
+| `features` | `JSONB` | no | - | scorer에 전달한 feature |
+| `raw_response` | `JSONB` | no | - | scorer 응답 일부 |
+| `created_at` | `TIMESTAMPTZ` | no | - | 생성 시각 |
+
+MVP 기준 결정값:
+
+- `RECOMMENDATION_RERANKER_ENABLED=false`가 기본이므로 실제 추천 순서를 바꾸지 않는다.
+- `RECOMMENDATION_RERANKER_SHADOW_ENABLED=true`일 때 scorer가 정상 응답하면 점수만 저장한다.
+- scorer 장애, 미기동, JSON 오류는 추천 API 실패로 전파하지 않는다.
+- Tool `FAIL` 또는 하드 조건 위반으로 제외된 후보는 shadow scoring 대상에도 넣지 않는다.
+- 홈 하단 추천부품 랭킹은 `parts.status=ACTIVE` 내부 자산만 후보로 사용하고, scorer 장애 시 deterministic fallback 랭킹으로 사용자 화면을 유지한다.
 
 ### admin_audit_logs
 
@@ -949,6 +1318,18 @@ Index:
 - index: `admin_audit_logs.created_at`
 
 `target_id`에는 내부 BIGINT PK를 저장하지 않는다. public_id 또는 사람이 재현 가능한 stable key만 저장한다.
+
+부품/가격 관리자 CRUD는 다음 action을 기록한다.
+
+- `PART_CREATED`
+- `PART_UPDATED`
+- `PART_STATUS_CHANGED`
+- `PART_PRICE_MANUALLY_UPDATED`
+- `PART_EXTERNAL_OFFER_UPDATED`
+- `PART_SOFT_DELETED`
+- `PART_RESTORED`
+
+각 action의 `target_type`은 `parts`, `target_id`는 `parts.public_id` 문자열이다. 가격 보정 metadata에는 이전 가격, 이후 가격, 보정 사유를 포함한다.
 
 ## JSONB 사용 기준
 
@@ -1104,9 +1485,29 @@ JSONB 금지 대상:
 
 네이버 쇼핑 검색 갱신 작업이 `part_external_offers.low_price`를 저장하면 같은 가격을 `parts.price`에 동기화하고 `price_snapshots`에도 `NAVER_SHOPPING_SEARCH` 이력으로 남긴다. 따라서 `/api/parts`의 가격, 가격 정렬, 가격 필터, 목표가 알림의 현재가는 모두 마지막으로 저장된 외부 검색 가격이 우선 기준이다. 사용자 조회 API는 실시간 검색 API를 직접 호출하지 않고 저장된 값을 읽는다.
 
-상품별 가격변동 추이는 `price_snapshots` 누적 데이터가 기준이다. 네이버 쇼핑 검색 API는 현재 검색 결과를 가져오는 용도이고 과거 가격 이력을 소급 제공하는 계약으로 보지 않는다. 따라서 관리자 갱신 작업 또는 서버 일일 스케줄러가 현재가를 계속 snapshot으로 쌓고, `GET /api/parts/{id}/price-history`가 이 누적 이력을 조회한다. 기본 갱신 정책은 최근 1일 안에 갱신된 `part_external_offers` row를 재호출하지 않는 방식이다.
+다나와 백업 갱신 작업은 `price_snapshots.source = DANAWA_BACKUP`과 `part_external_offers.source = DANAWA_BACKUP` row만 저장한다. 이 값은 가격변동 추이와 백업 근거로 사용하고 `parts.price`를 변경하지 않는다.
+
+다나와 월별 가격 추이 갱신 작업은 `price_snapshots.source = DANAWA_PRICE_TREND` row만 저장한다. 이 값은 다나와 상품 상세의 6/12/24개월 최저가 그래프에 실제 표시된 포인트와 현재가 포인트를 가격변동 그래프 seed로 쓰기 위한 데이터다. 월별 포인트는 해당 월 1일 00:00 KST, 현재가 포인트는 현재일 12:00 KST를 `collected_at`으로 사용한다. 같은 상품, 같은 source, 같은 `collected_at`은 partial unique index로 upsert한다.
+
+상품별 가격변동 추이는 `price_snapshots` 누적 데이터가 기준이다. 네이버 쇼핑 검색 API와 다나와 공개 검색 페이지는 현재 검색 결과를 가져오는 용도이고, 다나와 상품 상세의 최저가 추이 그래프만 월별 과거 포인트 seed로 사용한다. 따라서 관리자 갱신 작업 또는 서버 스케줄러가 저장한 snapshot을 `GET /api/parts/{id}/price-history`가 조회한다. 다나와 추이 갱신은 월 1회 기본이며, 추출 실패 상품은 임의 보간하지 않고 누락 리포트에 남긴다.
 
 `/api/parts`와 `/api/parts/{id}`는 외부 검색 API를 직접 호출하지 않는다. 내부 자산 최신화는 `part_catalog_refresh_jobs` 작업이 외부 API를 호출해 `part_catalog_candidates`를 채운 뒤, 게시된 후보를 `parts`에 반영하는 방식으로 수행한다. 사용자 화면은 마지막으로 저장된 `parts`와 `part_external_offers` row만 읽는다.
+
+제조사 신제품 감지는 `manufacturer_sources`와 `manufacturer_posts`가 담당한다. source scan은 공식 제조사 페이지 diff와 게시글 분류만 수행하며 `parts`를 직접 수정하지 않는다. 제품 후보로 판정된 게시글은 네이버 쇼핑 검색을 거쳐 `part_catalog_candidates.source = 'MANUFACTURER_RELEASE_NAVER_SEARCH'`로 저장한다. 관리자 승인 전 후보는 사용자 화면, 추천, Tool 입력 자산에 포함하지 않는다. 승인 API와 AI 자산 초안화 API는 후보를 `parts.status = 'INACTIVE'` 초안으로 생성하고 `part_external_offers`, `price_snapshots`에 현재 외부 검색 근거를 저장한다. 최종 `ACTIVE` 전환은 관리자 스펙 검수 후 별도 작업이다.
+
+`POST /api/admin/manufacturer-posts/{id}/ai-asset-draft`는 `manufacturer_posts.raw_payload.aiAssetDraft`에 AI 분류 결과, 검색어, 사유, 원본 structured output, 카테고리별 `specAttributes` 초안을 저장한다. 네이버 검색 후보가 생성되면 `part_catalog_candidates.raw_payload.naverCandidate`와 `part_catalog_candidates.raw_payload.manufacturerRelease.aiSpecAttributes`를 이어서 남긴다. 후보 승인 또는 이미 승인된 후보 재초안화 시 서버는 이 `aiSpecAttributes`를 연결된 `parts.attributes`에 반영하되, 결과 part는 계속 `INACTIVE` 초안이다. OpenAI 키가 없거나 AI JSON 계약을 해석할 수 없으면 가짜 후보를 만들지 않는다.
+
+`manufacturer_sources`에는 로컬 시연용 `BuildGraph Demo` RSS source가 1개 seed된다. 이 row는 `enabled = false`라 전체 자동 scan 대상이 아니며, `/admin/parts`에서 수동 scan을 눌렀을 때만 `/api/demo/manufacturer-release-feed.xml`을 읽는다. 데모 source도 일반 source와 같은 저장 정책을 사용하므로 scan은 `parts`를 직접 수정하지 않고, 승인 전 후보는 사용자 API에 노출되지 않는다. `parser_config.searchQuery`는 데모 feed의 공식 게시글 제목과 실제 네이버 검색어를 분리하기 위한 보조 설정이다.
+
+공식 제조사 감시 source는 `manufacturer_sources`에 seed된다. 1차 등록 대상은 ASUS, MSI, GIGABYTE, ASRock, ZOTAC, CORSAIR, Cooler Master, LIAN LI, Fractal Design의 공식 뉴스/제품 발표 페이지이며, 이 row들은 `enabled = true`, `status = 'ACTIVE'`, `parser_config.sourceRole = 'OFFICIAL_MANUFACTURER_NEWS'`로 등록된다. 관리자는 `/admin/parts`에서 source URL 확인, 개별 scan, `enabled = true`이고 `status <> 'PAUSED'`인 source 전체 scan, 후보 offer 재검색, 후보 승인/거절을 처리한다. 전체 scan도 `manufacturer_posts`와 `part_catalog_candidates`만 갱신하며 `parts` 직접 생성은 승인 API 이후로 제한된다.
+
+공식 제조사 페이지가 403, timeout, 빈 응답 등으로 scan에 실패하면 해당 row는 `manufacturer_sources.status = 'ERROR'`, `error_summary`에 실패 사유를 저장한다. 실패는 다른 source scan을 중단시키지 않으며, 관리자는 source URL 또는 개별 scan으로 재검증한다. 차단/캡차/비공개 API 우회는 하지 않는다.
+
+제조사 신제품 감지 운영 CRUD는 모두 soft delete 기준이다. `manufacturer_sources.deleted_at`이 있거나 `enabled = false`, `status = 'PAUSED'`인 source는 전체 scan 대상에서 제외한다. source 복구는 `deleted_at`을 해제하되 안전을 위해 `enabled = false`, `status = 'PAUSED'`로 되돌린다. 공식 제조사 source의 `source_url`은 해당 제조사 공식 도메인의 `https` URL만 허용하며, 로컬 `BuildGraph Demo` source만 `parser_config.demo = true` 조건으로 예외 처리한다.
+
+`manufacturer_posts` 삭제는 감지 게시글을 운영 목록에서 숨기는 soft delete이며, 이미 생성된 `part_catalog_candidates`나 `parts`를 삭제하지 않는다. 수동 post 등록은 source에 연결되어야 하고, 같은 공식 게시글 URL은 중복 저장하지 않는다. post 복구도 후보나 part 상태를 자동 변경하지 않는다.
+
+`part_catalog_candidates` 삭제와 거절은 후보 운영 상태만 바꾼다. 삭제/거절된 후보는 사용자 화면, 추천, Tool 대상에 노출되지 않는다. candidate 복구는 후보 row만 되살리며, 이미 승인되어 연결된 `parts` 상태를 자동 변경하지 않는다. candidate 승인만 `parts`를 만들 수 있고, 이 경우에도 기본 `status = 'INACTIVE'` 초안으로만 생성한다.
 
 카테고리별 대량 갱신은 query pack을 사용한다. GPU, MOTHERBOARD, PSU, COOLER처럼 제조사와 라인업이 많은 category는 한 검색어에 의존하지 않고 여러 모델/제조사 검색어를 나눠 후보를 수십 개 이상 확보한다.
 
@@ -1383,7 +1784,11 @@ V30__auth_seed_password_hashes.sql
 V31__as_chat_sessions.sql
 V32__llm_generations.sql
 V34__llm_generations_nano_profile.sql
+V55__llm_generations_ai_profile_ladder.sql
 V35__correct_corsair_ram_offer_seed.sql
+V60__part_alias_review_queue.sql
+V61__rag_shared_price_policy_purposes.sql
+V62__recommendation_learning_pipeline.sql
 ```
 
 현재 저장소에는 위 순서의 Flyway migration이 반영되어 있다. 기존 PostgreSQL volume이 남아 있으면 새 migration과 seed가 다시 실행되지 않으므로, 공통 DB를 처음부터 검증할 때는 `docker compose down -v` 후 `docker compose up --build`를 사용한다.
@@ -1394,6 +1799,7 @@ V35__correct_corsair_ram_offer_seed.sql
 |---|---|
 | `llm_cache` | Redis/runtime 처리 |
 | `rag_cache` | Redis/runtime 처리 |
+| `build_chat_cache` | `POST /api/ai/build-chat` 성공 응답은 Redis key-value와 TTL로 관리한다. DB row를 만들지 않는다. cache key에는 사용자 내부 id, profile, message, draft fingerprint, parts/benchmark/FPS/RAG/alias version을 포함하고, cache payload에는 이전 실행의 `agentSessionId`, `evidenceIds`, `toolInvocationIds`를 저장하지 않는다. |
 | `quota` | Redis/runtime 처리 |
 | OAuth one-time code 테이블 | Redis/runtime 처리 |
 | 부하 테스트 결과 테이블 | k6 리포트 파일로 관리 |

@@ -20,16 +20,16 @@
 
 | 목적 | Method | Path | 요청 핵심 | 응답 핵심 |
 |---|---|---|---|---|
-| Agent 세션 생성 | `POST` | `/api/agent/sessions` | `requirementId`, `buildId`, `asTicketId` 중 정확히 1개 | `id`, `status=QUEUED`, `stateTimeline` |
-| Agent 실행 시작 | `POST` | `/api/agent/sessions/{id}/run` | body `{}` | 실행 시작 시점의 `status=RUNNING` |
-| Agent 결과 조회 | `GET` | `/api/agent/sessions/{id}` | path id | 최종 `status`, `summary`, `toolInvocationIds`, `evidenceIds` |
+| Agent 세션 생성 | `POST` | `/api/ai/agent-sessions` | `requirementId`, `buildId`, `asTicketId` 중 정확히 1개 | `id`, `status=QUEUED`, `stateTimeline` |
+| Agent 실행 시작 | `POST` | `/api/ai/agent-sessions/{id}/run` | body `{}` | 실행 시작 시점의 `status=RUNNING` |
+| Agent 결과 조회 | `GET` | `/api/ai/agent-sessions/{id}` | path id | 최종 `status`, `summary`, `toolInvocationIds`, `evidenceIds` |
 | RAG 검색 | `GET` | `/api/rag/search?q=...` | 검색어 | `items[]` |
 | RAG 근거 조회 | `GET` | `/api/rag/evidence/{id}` | evidence id | 공개용 `sourceId`, `summary`, `score`, `metadata` |
 | 관리자 Agent 상세 | `GET` | `/api/admin/agent-sessions/{id}` | admin token | `stateTimeline`, `purpose`, `toolInvocations`, `evidenceIds` |
 | 관리자 Tool 상세 | `GET` | `/api/admin/tool-invocations/{id}` | admin token | `requestPayload`, `resultPayload`, `latencyMs` |
 | 관리자 RAG 상세 | `GET` | `/api/admin/rag-evidence/{id}` | admin token | `chunkText`, `metadata`, `score` |
 
-`POST /api/agent/sessions` 요청은 아래 세 필드 중 하나만 보내야 한다.
+`POST /api/ai/agent-sessions` 요청은 아래 세 필드 중 하나만 보내야 한다.
 
 ```json
 {
@@ -163,9 +163,9 @@ new AgentRagEvidenceDraft(
 
 AI 견적 입력 후 추천 Build를 만들 때:
 
-1. `requirementId`로 `POST /api/agent/sessions` 호출
-2. 생성된 `sessionId`로 `POST /api/agent/sessions/{id}/run` 호출
-3. `GET /api/agent/sessions/{id}`로 `toolInvocationIds`, `evidenceIds` 조회
+1. `requirementId`로 `POST /api/ai/agent-sessions` 호출
+2. 생성된 `sessionId`로 `POST /api/ai/agent-sessions/{id}/run` 호출
+3. `GET /api/ai/agent-sessions/{id}`로 `toolInvocationIds`, `evidenceIds` 조회
 4. 추천 결과 화면에서 `Tool 검증 완료`, `RAG evidence` 링크 표시
 
 부품 변경 비교 설명에서는 `buildId`로 `BUILD_EXPLAIN` 세션을 만들면 된다.
@@ -180,8 +180,8 @@ Tool 응답에는 최소한 `status`, `confidence`, `summary`, `details`를 넣�
 
 AS 티켓이 만들어진 뒤 로그 분석이 필요하면:
 
-1. `asTicketId`로 `POST /api/agent/sessions` 호출
-2. `POST /api/agent/sessions/{id}/run` 실행
+1. `asTicketId`로 `POST /api/ai/agent-sessions` 호출
+2. `POST /api/ai/agent-sessions/{id}/run` 실행
 3. 최종 Agent detail의 `evidenceIds`, `toolInvocationIds`를 AS 티켓 상세 화면의 원인 후보/업그레이드 후보 근거로 연결
 
 AS 흐름의 목적은 `AS_ANALYZE`이며, 현재 mock runner는 `performance`, `compatibility`, `price` Tool 기록을 생성한다.
@@ -212,11 +212,25 @@ AGENT_RUNNER_MODE=llm
 OPENAI_API_KEY=sk-...
 OPENAI_MODEL=gpt-5.5
 OPENAI_REASONING_EFFORT=medium
-AS_CHAT_DEFAULT_PROFILE=AS_CHAT_FAST
+RAG_VECTOR_ENABLED=true
+RAG_VECTOR_REQUIREMENT_PARSE_ENABLED=true
+RAG_VECTOR_BUILD_RECOMMEND_ENABLED=true
+RAG_VECTOR_AS_ANALYZE_ENABLED=true
+RAG_VECTOR_PUBLIC_SEARCH_ENABLED=true
+AS_CHAT_DEFAULT_PROFILE=AS_CHAT_54_MINI_FAST
 AS_CHAT_FAST_MODEL=gpt-5.5
 AS_CHAT_FAST_REASONING_EFFORT=low
 AS_CHAT_FAST_RAG_TOP_K=2
 AS_CHAT_FAST_MAX_OUTPUT_TOKENS=900
+AS_CHAT_54_MINI_FAST_MODEL=gpt-5.4-mini
+AS_CHAT_54_MINI_FAST_REASONING_EFFORT=low
+AS_CHAT_54_MINI_FAST_RAG_TOP_K=2
+AS_CHAT_54_MINI_FAST_MAX_OUTPUT_TOKENS=850
+BUILD_CHAT_DEFAULT_PROFILE=BUILD_CHAT_54_MINI_FAST
+BUILD_CHAT_54_MINI_FAST_MODEL=gpt-5.4-mini
+BUILD_CHAT_54_MINI_FAST_REASONING_EFFORT=low
+BUILD_CHAT_54_MINI_FAST_RAG_TOP_K=3
+BUILD_CHAT_54_MINI_FAST_MAX_OUTPUT_TOKENS=850
 AS_CHAT_NANO_FAST_MODEL=gpt-5.4-nano
 AS_CHAT_NANO_FAST_REASONING_EFFORT=low
 AS_CHAT_NANO_FAST_RAG_TOP_K=2
@@ -235,22 +249,35 @@ OPENAI_BASE_URL=https://api.openai.com/v1
 
 API 키는 저장소에 커밋하지 않는다. 각자 로컬 `.env`에만 넣는다.
 
-AS Chat은 기본 요청에서 `AS_CHAT_DEFAULT_PROFILE` 하나만 실행한다. OpenAI profile 비교는 `tools/benchmark_as_chat_profiles.py`가 내부 검증용 header `X-BuildGraph-AI-Profile`을 사용해 순차 실행한다. 사용자 화면은 `POST /api/ai/as-chat/stream`을 우선 사용해 `STARTED -> RAG_READY -> TOOLS_READY -> LLM_RUNNING -> DONE` 진행 상태를 표시한다.
+AS Chat은 기본 요청에서 `AS_CHAT_DEFAULT_PROFILE` 하나만 실행한다. OpenAI profile 비교는 `tools/benchmark_as_chat_profiles.py`가 내부 검증용 header `X-BuildGraph-AI-Profile`을 사용해 순차 실행한다. 기본 benchmark 실행은 현재 사용자 기본값인 `AS_CHAT_54_MINI_FAST` 하나만 측정하고, 후보 전체 비교가 필요할 때만 `--profiles`로 명시한다. 사용자 화면은 `POST /api/ai/as-chat/stream`을 우선 사용해 `STARTED -> RAG_READY -> TOOLS_READY -> LLM_RUNNING -> DONE` 진행 상태를 표시한다.
 
 | profile | provider | 목적 | 기본 모델 | reasoning | RAG topK | max output |
 |---|---|---|---|---|---:|---:|
-| `AS_CHAT_FAST` | OpenAI | 기본 사용자 후보 | `gpt-5.5` | `low` | 2 | 900 |
-| `AS_CHAT_NANO_FAST` | OpenAI | 속도 개선 기본값 후보 | `gpt-5.4-nano` | `low` | 2 | 700 |
+| `AS_CHAT_54_MINI_FAST` | OpenAI | 기본 사용자 profile | `gpt-5.4-mini` | `low` | 2 | 850 |
+| `AS_CHAT_FAST` | OpenAI | 이전 기본값 / rollback 후보 | `gpt-5.5` | `low` | 2 | 900 |
+| `AS_CHAT_NANO_FAST` | OpenAI | 실험/실패 추적 profile | `gpt-5.4-nano` | `low` | 2 | 700 |
 | `AS_CHAT_BALANCED` | OpenAI | 고위험/품질 보강 후보 | `gpt-5.5` | `low` | 3 | 1100 |
 | `AS_CHAT_HIGH_QUALITY` | OpenAI | 관리자 검증/고품질 후보 | `gpt-5.5` | `medium` | 5 | 2600 |
 
 LLM 호출 결과는 `llm_generations`에 저장한다. 저장 대상은 provider, profile, model, reasoning, latency, token usage, schema validity, error 요약이다. prompt 원문, API key, 원본 로그 전문은 저장하지 않는다.
 
+Build Chat은 반복 상담 속도 개선을 위해 Redis cache를 사용할 수 있다. 기본 TTL은 `BUILD_CHAT_CACHE_TTL_SECONDS=600`초이며, cache key는 `user internal id + profile + normalized message + selectedCategory + currentQuoteDraft partId/quantity fingerprint + parts/benchmark/FPS/RAG/alias version`으로 만든다. Redis 장애, 미설정, 직렬화 실패가 있어도 사용자 응답 shape는 바뀌지 않고 기존 LLM/RAG 실행으로 우회한다. cache hit/miss는 내부 로그와 benchmark 보고서에서만 확인하고 프론트 계약에는 노출하지 않는다. cache payload는 이전 실행의 `agentSessionId`, `evidenceIds`, `toolInvocationIds`를 제거해 trace 식별자를 재사용하지 않는다.
+
+Build Chat 추천 품질 개선을 위한 XGBoost reranker는 1차에서 shadow scoring만 수행한다. 홈 하단 추천부품 랭킹은 같은 scorer를 사용할 수 있지만, scorer 장애나 모델 부재 시 deterministic fallback을 반환해 사용자 화면을 유지한다. 기본 설정은 `RECOMMENDATION_RERANKER_ENABLED=false`, `RECOMMENDATION_RERANKER_SHADOW_ENABLED=true`, `RECOMMENDATION_RERANKER_ENDPOINT=http://localhost:8091/score`다. Java API는 기존 Tool/규칙 필터를 통과한 후보만 external scorer에 보내고, scorer 장애나 미기동은 사용자 응답 실패로 전파하지 않는다. Build Chat의 반환 score는 `recommendation_shadow_scores`에 저장하지만 추천 순서는 바꾸지 않는다.
+
+학습 데이터는 `POST /api/recommendation-events`와 관리자 AS feedback API로 수집한다. 홈 추천부품의 노출/클릭/상세 이동은 `sourceSurface=HOME_RECOMMENDED_PARTS`로 저장한다. AS 접수 자체는 자동 negative label이 아니며, 관리자가 `POST /api/admin/recommendation-feedback/as-tickets/{id}`로 추천 조합/부품 문제를 확정한 경우에만 `AS_CONFIRMED_NEGATIVE` 이벤트를 저장한다. 이 과정에서 `as_tickets.status`, `cause_candidates`, `upgrade_candidates`는 수정하지 않는다.
+
+Python batch 도구:
+
+- `tools/export_recommendation_training_data.py`: `recommendation_events`를 CSV 학습 데이터로 export한다.
+- `tools/train_xgb_reranker.py`: CSV에서 XGBoost 모델과 metric 보고서를 생성한다.
+- `tools/reranker_service.py`: optional local scorer API다. 모델 경로가 있으면 XGBoost로 점수를 내고, 모델이 없으면 shadow 연결 smoke용 baseline score만 반환한다.
+
 LLM mode에서도 외부 담당자가 보는 계약은 바뀌지 않는다.
 
-1. `POST /api/agent/sessions`로 세션 생성
-2. `POST /api/agent/sessions/{id}/run`으로 실행
-3. `GET /api/agent/sessions/{id}` 또는 `GET /api/admin/agent-sessions/{id}`로 summary, Tool, RAG 근거 조회
+1. `POST /api/ai/agent-sessions`로 세션 생성
+2. `POST /api/ai/agent-sessions/{id}/run`으로 실행
+3. `GET /api/ai/agent-sessions/{id}` 또는 `GET /api/admin/agent-sessions/{id}`로 summary, Tool, RAG 근거 조회
 
 ## 현재 구현 상태
 
@@ -260,5 +287,7 @@ LLM mode에서도 외부 담당자가 보는 계약은 바뀌지 않는다.
 - 관리자 Agent/Tool/RAG 상세 화면은 실제 API 응답을 읽는다.
 - `deterministic` runner는 키 없이 같은 흐름을 재현한다.
 - `llm` runner는 RAG evidence와 Tool invocation을 저장한 뒤 OpenAI structured output API로 생성한 summary를 `agent_sessions.summary`에 저장한다.
-- 실제 embedding 검색과 실제 2번 Tool 계산은 아직 각 담당자 구현과 연결해야 한다.
+- RAG vector 검색은 `RAG_VECTOR_ENABLED` 전역값과 `RAG_VECTOR_REQUIREMENT_PARSE_ENABLED`, `RAG_VECTOR_BUILD_RECOMMEND_ENABLED`, `RAG_VECTOR_AS_ANALYZE_ENABLED`, `RAG_VECTOR_PUBLIC_SEARCH_ENABLED` 경로별 override를 따른다. 경로별 기본값은 전역값을 상속한다.
+- 실제 embedding 검색은 OpenAI key와 `rag_evidence.embedding` 백필이 있을 때 동작하고, 실패하거나 꺼져 있으면 keyword fallback을 사용한다.
+- 실제 2번 Tool 계산은 기존 Tool owner 구현을 호출/참조한다.
 - 외부 담당자는 `sessionId`, `toolInvocationIds`, `evidenceIds` 계약을 유지하면 runner 내부 구현 변경에 영향받지 않는다.

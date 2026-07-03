@@ -52,7 +52,18 @@ docker compose up --build
 | `NAVER_SEARCH_CLIENT_ID` | 가격/상품 갱신 시 필요 | 관리자 부품 offer 갱신, 내부 자산 후보 수집 | 없으면 seed에 저장된 내부 자산과 가격만 표시됩니다. |
 | `NAVER_SEARCH_CLIENT_SECRET` | 가격/상품 갱신 시 필요 | 관리자 부품 offer 갱신, 내부 자산 후보 수집 | 네이버 검색 API secret입니다. 커밋 금지입니다. |
 | `AGENT_RUNNER_MODE` | 선택 | Agent 실행 방식 | 기본값은 `deterministic`입니다. 실제 LLM summary를 보려면 `llm`으로 바꿉니다. |
-| `AS_CHAT_DEFAULT_PROFILE` | 선택 | AS Chat 기본 profile | 기본값은 `AS_CHAT_FAST`입니다. |
+| `AS_CHAT_DEFAULT_PROFILE` | 선택 | AS Chat 기본 profile | 기본값은 실측 benchmark 기준 `AS_CHAT_54_MINI_FAST`입니다. |
+| `BUILD_CHAT_DEFAULT_PROFILE` | 선택 | Build Chat 기본 profile | 기본값은 실측 benchmark 기준 `BUILD_CHAT_54_MINI_FAST`입니다. |
+| `BUILD_CHAT_CACHE_ENABLED` | 선택 | Build Chat Redis cache | 기본값은 `true`입니다. Redis 장애 시 자동 우회하며 응답 body에는 cache 상태를 노출하지 않습니다. |
+| `BUILD_CHAT_CACHE_TTL_SECONDS` | 선택 | Build Chat Redis cache | 기본값은 `600`초입니다. 사용자/profile/draft와 parts/benchmark/FPS/RAG/alias version이 바뀌면 cache key도 달라집니다. cache hit 응답은 이전 실행의 agent trace id를 재사용하지 않습니다. |
+| `OPENAI_EMBEDDING_MODEL` | 선택 | RAG vector 검색 | 기본값은 `text-embedding-3-small`입니다. |
+| `OPENAI_EMBEDDING_DIMENSIONS` | 선택 | RAG vector 검색 | 기본값은 `1536`입니다. |
+| `RAG_VECTOR_ENABLED` | 선택 | RAG 검색 방식 | 기본값은 `true`입니다. 키/embedding이 없으면 keyword fallback을 사용합니다. |
+| `RAG_VECTOR_REQUIREMENT_PARSE_ENABLED` | 선택 | 견적 자연어 파싱 RAG | 기본값은 `RAG_VECTOR_ENABLED`를 상속합니다. vector 정책 실험 때만 개별 override합니다. |
+| `RAG_VECTOR_BUILD_RECOMMEND_ENABLED` | 선택 | 추천/부품변경 근거 RAG | 기본값은 `RAG_VECTOR_ENABLED`를 상속합니다. |
+| `RAG_VECTOR_AS_ANALYZE_ENABLED` | 선택 | AS Chat 근거 RAG | 기본값은 `RAG_VECTOR_ENABLED`를 상속합니다. |
+| `RAG_VECTOR_PUBLIC_SEARCH_ENABLED` | 선택 | `/api/rag/search` 검증 검색 | 기본값은 `RAG_VECTOR_ENABLED`를 상속합니다. 관리자/검증 검색 품질 비교에 사용합니다. |
+| `RAG_EMBEDDING_BACKFILL_ON_STARTUP` | 선택 | RAG embedding 백필 | 기본값은 `false`입니다. 비용 통제를 위해 수동 실행을 권장합니다. |
 
 팀 공통 테스트 계정:
 
@@ -89,6 +100,48 @@ docker compose down -v
 `docker compose down -v`는 PostgreSQL volume까지 삭제하므로 seed 상태로 다시 시작할 때만 사용합니다.
 
 DB schema와 seed 데이터는 Spring SQL init이 아니라 Flyway migration으로 관리합니다.
+
+## RAG 임베딩 백필
+
+`rag_evidence` 재사용 지식 청크는 Flyway에서 생성하지만, 외부 API 호출이 필요한 embedding 값은 Flyway에서 만들지 않습니다. 실제 pgvector RAG 검색을 쓰려면 Docker 기동 후 한 번 백필합니다.
+
+Windows:
+
+```powershell
+.\scripts\backfill-rag-embeddings.ps1
+```
+
+macOS/Linux:
+
+```bash
+bash scripts/backfill-rag-embeddings.sh
+```
+
+기본 seed 관리자 계정(`admin@example.com` / `passw0rd!`)으로 로그인해 `POST /api/admin/rag-embeddings/backfill`을 호출합니다. 다른 환경에서는 아래처럼 바꿀 수 있습니다.
+
+```powershell
+.\scripts\backfill-rag-embeddings.ps1 -ApiBaseUrl "http://localhost:8080" -AdminEmail "admin@example.com" -AdminPassword "passw0rd!" -Limit 200
+```
+
+```bash
+API_BASE_URL=http://localhost:8080 ADMIN_EMAIL=admin@example.com ADMIN_PASSWORD='passw0rd!' LIMIT=200 bash scripts/backfill-rag-embeddings.sh
+```
+
+성공 예시:
+
+```json
+{
+  "scanned": 28,
+  "updated": 28,
+  "skipped": 0,
+  "reusableTotal": 28,
+  "embeddedTotal": 28,
+  "embeddingModel": "text-embedding-3-small",
+  "embeddingDimensions": 1536
+}
+```
+
+이미 최신 embedding이 채워진 상태면 `updated`는 `0`, `skipped`는 기존 row 수로 표시됩니다.
 
 | 파일 | 역할 |
 | --- | --- |
@@ -177,11 +230,20 @@ AGENT_RUNNER_MODE=llm
 OPENAI_API_KEY=sk-...
 OPENAI_MODEL=gpt-5.5
 OPENAI_REASONING_EFFORT=medium
-AS_CHAT_DEFAULT_PROFILE=AS_CHAT_FAST
+AS_CHAT_DEFAULT_PROFILE=AS_CHAT_54_MINI_FAST
 AS_CHAT_FAST_MODEL=gpt-5.5
 AS_CHAT_FAST_REASONING_EFFORT=low
 AS_CHAT_FAST_RAG_TOP_K=2
 AS_CHAT_FAST_MAX_OUTPUT_TOKENS=900
+AS_CHAT_54_MINI_FAST_MODEL=gpt-5.4-mini
+AS_CHAT_54_MINI_FAST_REASONING_EFFORT=low
+AS_CHAT_54_MINI_FAST_RAG_TOP_K=2
+AS_CHAT_54_MINI_FAST_MAX_OUTPUT_TOKENS=850
+BUILD_CHAT_DEFAULT_PROFILE=BUILD_CHAT_54_MINI_FAST
+BUILD_CHAT_54_MINI_FAST_MODEL=gpt-5.4-mini
+BUILD_CHAT_54_MINI_FAST_REASONING_EFFORT=low
+BUILD_CHAT_54_MINI_FAST_RAG_TOP_K=3
+BUILD_CHAT_54_MINI_FAST_MAX_OUTPUT_TOKENS=850
 AS_CHAT_NANO_FAST_MODEL=gpt-5.4-nano
 AS_CHAT_NANO_FAST_REASONING_EFFORT=low
 AS_CHAT_NANO_FAST_RAG_TOP_K=2
@@ -219,7 +281,17 @@ AS Chat profile별 품질/속도 비교는 API가 실행 중일 때 아래 명�
 python tools/benchmark_as_chat_profiles.py
 ```
 
-결과는 `docs/reports/as-chat-profile-benchmark-YYYYMMDD.md`에 생성됩니다. 일반 사용자 요청은 `AS_CHAT_DEFAULT_PROFILE` 하나만 실행하며, benchmark 스크립트만 내부 header로 profile들을 순차 비교합니다. 기본 비교군에는 `AS_CHAT_FAST`, `AS_CHAT_NANO_FAST`, `AS_CHAT_BALANCED`, `AS_CHAT_HIGH_QUALITY`가 포함됩니다. `/support/ai-chat` 화면은 `POST /api/ai/as-chat/stream`을 우선 사용해 첫 진행 상태와 최종 응답 시간을 따로 검증합니다.
+결과는 `docs/reports/as-chat-profile-benchmark-YYYYMMDD.md`에 생성됩니다. 일반 사용자 요청은 `AS_CHAT_DEFAULT_PROFILE` 하나만 실행하며, benchmark 스크립트는 기본적으로 현재 사용자 기본값인 `AS_CHAT_54_MINI_FAST`만 실행합니다. 모델 후보를 다시 비교할 때만 `--profiles AS_CHAT_FAST AS_CHAT_54_FAST AS_CHAT_54_MINI_FAST AS_CHAT_NANO_FAST AS_CHAT_BALANCED`처럼 명시합니다. 기본값은 실측 결과 기준 `AS_CHAT_54_MINI_FAST`와 `BUILD_CHAT_54_MINI_FAST`입니다. `AS_CHAT_FAST`와 `BUILD_CHAT_FAST`는 rollback 후보이고, `AS_CHAT_NANO_FAST`는 schema 실패 추적용 실험 profile입니다. 되돌릴 때는 `.env`에서 `AS_CHAT_DEFAULT_PROFILE=AS_CHAT_FAST`, `BUILD_CHAT_DEFAULT_PROFILE=BUILD_CHAT_FAST`로 지정합니다. `/support/ai-chat` 화면은 `POST /api/ai/as-chat/stream`을 우선 사용해 첫 진행 상태와 최종 응답 시간을 따로 검증합니다.
+
+RAG vector 정책 비교는 public 검색 API 기준 retrieval benchmark와 live AI benchmark를 분리해서 봅니다.
+
+```powershell
+python tools/benchmark_rag_retrieval.py --variant-label vector-on
+python tools/benchmark_as_chat_profiles.py --variant-label vector-on
+python tools/benchmark_build_chat_profiles.py --variant-label vector-on
+```
+
+경로별로 vector를 꺼서 비교할 때는 API를 재기동합니다. 예를 들어 AS Chat만 끄려면 `RAG_VECTOR_AS_ANALYZE_ENABLED=false`를 설정하고 `docker compose up --build -d api` 후 같은 명령을 `--variant-label as-vector-off`로 다시 실행합니다. 이번 단계에서는 `RAG_VECTOR_ENABLED=true` 기본값을 유지하고, 보고서에서 경로별 권장 정책만 남깁니다.
 
 ## 네이버 쇼핑 검색 연동
 

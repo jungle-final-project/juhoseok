@@ -22,6 +22,14 @@ export type PartRow = {
     refreshedAt?: string | null;
   } | null;
   score?: number;
+  compatibility?: PartCompatibility | null;
+};
+
+export type PartCompatibility = {
+  status: 'PASS' | 'WARN' | 'FAIL';
+  statusLabel: string;
+  summary: string;
+  checkedTools: string[];
 };
 
 export type PartPage = {
@@ -29,6 +37,33 @@ export type PartPage = {
   page: number;
   size: number;
   total: number;
+};
+
+export type HomeRecommendedPart = {
+  recommendationId: string;
+  rankPosition: number;
+  part: PartRow;
+  scoreSource?: string | null;
+  modelVersion?: string | null;
+  reasonTags?: string[];
+};
+
+export type HomeRecommendedPartsResponse = {
+  items: HomeRecommendedPart[];
+  generatedAt: string;
+  fallbackUsed: boolean;
+};
+
+export type RecommendationEventRequest = {
+  eventType: 'IMPRESSION' | 'CLICK' | 'DETAIL_VIEW' | 'SAVE' | 'CHANGE_ADOPTED' | 'ADD_BUILD_TO_DRAFT' | 'ORDER_INTENT' | 'REJECT' | 'CHANGE_REVERTED';
+  sourceSurface: string;
+  recommendationId?: string;
+  partId?: string;
+  buildId?: string;
+  category?: string;
+  rankPosition?: number;
+  idempotencyKey?: string;
+  eventPayload?: Record<string, unknown>;
 };
 
 export type PartSearchParams = {
@@ -40,7 +75,34 @@ export type PartSearchParams = {
   maxPrice?: number;
   page?: number;
   size?: number;
-  sort?: 'category' | 'price_asc' | 'price_desc' | 'name';
+  sort?: 'category' | 'price_asc' | 'price_desc' | 'name' | 'compatibility';
+  compatibilitySource?: 'QUOTE_DRAFT_CURRENT';
+};
+
+export type CompatiblePartCandidateRequest = {
+  source: 'AI_BUILD' | 'QUOTE_DRAFT_CURRENT';
+  category: string;
+  items?: Array<{
+    partId: string;
+    category: string;
+    quantity: number;
+  }>;
+  limit?: number;
+};
+
+export type CompatiblePartCandidate = {
+  part: PartRow;
+  status: 'PASS' | 'WARN' | 'FAIL';
+  statusLabel: string;
+  summary: string;
+  checkedTools: string[];
+};
+
+export type CompatiblePartCandidateResponse = {
+  category: string;
+  items: CompatiblePartCandidate[];
+  rejectedCount: number;
+  warnings: string[];
 };
 
 export type PartPriceHistoryPoint = {

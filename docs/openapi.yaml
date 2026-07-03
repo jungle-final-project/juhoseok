@@ -25,6 +25,18 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthResponse"
+  /api/demo/manufacturer-release-feed.xml:
+    get:
+      summary: 로컬 제조사 신제품 감지 데모 RSS
+      description: 운영 source가 아니라 관리자 신제품 감지 데모용 read-only RSS feed다. scan을 누르면 manufacturer_posts에 게시글이 기록되고, 네이버 API가 설정된 경우 part_catalog_candidates 후보 생성까지 이어진다.
+      security: []
+      responses:
+        "200":
+          description: 데모 RSS feed
+          content:
+            application/xml:
+              schema:
+                type: string
   /api/users:
     post:
       summary: 회원가입
@@ -154,6 +166,7 @@ paths:
   /api/builds/recommend:
     post:
       summary: 추천 Build 생성
+      description: 내부 자산 후보와 Tool 검증으로 Build를 생성하고 Agent worker 실행을 큐에 넣는다. 응답의 agentSessionId는 즉시 반환되지만 worker 완료 전 evidenceIds와 toolResults는 비어 있을 수 있다.
       security:
         - bearerAuth: []
       requestBody:
@@ -218,6 +231,156 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ChangePartResponse"
+  /api/ai/build-chat:
+    post:
+      summary: AI 챗봇 LLM/RAG 기반 Build 추천
+      description: LLM/RAG로 message의 intent와 구조화 조건을 분석하고, 실제 ACTIVE parts DB와 Tool 검증 결과로 AI 추천 조합을 반환한다. LLM은 부품 ID/가격을 만들지 않으며, OPENAI_API_KEY가 없으면 428을 반환한다.
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: header
+          name: X-BuildGraph-AI-Profile
+          required: false
+          description: 내부 live benchmark용 Build Chat profile override. 사용자 화면은 보내지 않는다.
+          schema:
+            type: string
+            enum: [BUILD_CHAT_FAST, BUILD_CHAT_54_FAST, BUILD_CHAT_54_MINI_FAST]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AiBuildChatRequest"
+      responses:
+        "200":
+          description: 챗봇 추천 응답
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AiBuildChatResponse"
+        "428":
+          description: OPENAI_API_KEY 등 LLM 필수 설정 누락
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "502":
+          description: LLM 호출 실패 또는 JSON 계약 위반
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/recommendation-events:
+    post:
+      summary: 추천 행동 이벤트 수집
+      description: 추천 노출, 클릭, 저장, 변경 적용, 거절 등 학습용 이벤트를 저장한다. AS 확정 negative label은 관리자 전용 API만 사용한다.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RecommendationEventRequest"
+      responses:
+        "201":
+          description: 저장된 추천 이벤트
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecommendationEventDto"
+  /api/recommendations/home-parts:
+    get:
+      summary: 홈 추천 부품 랭킹
+      description: 홈 하단 인기 부품 랭킹 카드에 표시할 ACTIVE 내부 자산 4개를 반환한다. XGBoost scorer가 실패하면 deterministic fallback 랭킹을 반환한다.
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: limit
+          required: false
+          schema:
+            type: integer
+            default: 4
+            minimum: 1
+            maximum: 12
+      responses:
+        "200":
+          description: 홈 추천 부품 목록
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HomeRecommendedPartsResponse"
+  /api/admin/recommendation-feedback/as-tickets/{id}:
+    post:
+      summary: AS 티켓 기반 추천 negative label 확정
+      description: 관리자가 AS 원인이 추천 조합/부품 선택과 관련 있다고 확정한 경우에만 학습 이벤트를 남긴다. as_tickets 상태와 cause_candidates, upgrade_candidates는 수정하지 않는다.
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminAsRecommendationFeedbackRequest"
+      responses:
+        "201":
+          description: 저장된 AS 확정 negative 이벤트
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecommendationEventDto"
+  /api/admin/recommendation-models:
+    get:
+      summary: 추천 reranker 모델 버전 조회
+      description: XGBoost shadow scoring과 batch 학습으로 생성된 모델 버전/metric을 조회한다.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: 모델 버전 목록
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecommendationModelVersionsResponse"
+  /api/build-graphs/resolve:
+    post:
+      summary: Build 관계 그래프 계산
+      description: AI 추천 조합 또는 현재 셀프견적 장바구니를 기준으로 부품 간 호환성, 전력, 규격, 성능, 가격 관계 그래프를 반환한다. 서버는 전달된 가격/부품명을 신뢰하지 않고 partId와 현재 quote draft를 기준으로 DB를 다시 조회한다.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BuildGraphResolveRequest"
+      responses:
+        "200":
+          description: 관계 그래프 응답
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BuildGraphResolveResponse"
+        "400":
+          description: source, partId, category 등 request validation 실패
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: 활성 부품 또는 사용자 견적초안을 찾을 수 없음
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /api/parts:
     get:
       summary: 부품 목록
@@ -255,7 +418,13 @@ paths:
           name: sort
           schema:
             type: string
-            enum: [category, price_asc, price_desc, name]
+            enum: [category, price_asc, price_desc, name, compatibility]
+        - in: query
+          name: compatibilitySource
+          description: 특정 category 조회에서 현재 견적초안 기준 호환성 상태를 PartDto.compatibility에 포함한다. sort=compatibility와 함께 사용할 수 있다.
+          schema:
+            type: string
+            enum: [QUOTE_DRAFT_CURRENT]
         - $ref: "#/components/parameters/Page"
         - $ref: "#/components/parameters/Size"
       responses:
@@ -265,6 +434,25 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PartPage"
+  /api/parts/compatible-candidates:
+    post:
+      summary: 현재 조합 기준 호환 부품 후보
+      description: 그래프 노드 클릭 시 같은 카테고리 후보를 현재 AI_BUILD 또는 현재 견적초안 기준으로 Tool 검증해 반환한다. FAIL 후보는 기본 목록에서 제외하고 rejectedCount에 반영한다.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CompatiblePartCandidateRequest"
+      responses:
+        "200":
+          description: 호환 후보 목록
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CompatiblePartCandidateResponse"
   /api/parts/{id}:
     get:
       summary: 부품 상세
@@ -282,7 +470,7 @@ paths:
   /api/parts/{id}/price-history:
     get:
       summary: 부품 가격 이력
-      description: 저장된 price_snapshots를 기준으로 상품별 가격변동 추이를 조회한다. 외부 검색 API를 실시간 호출하지 않는다.
+      description: 저장된 price_snapshots를 기준으로 상품별 가격변동 추이를 조회한다. 외부 검색 API를 실시간 호출하지 않는다. source를 생략하면 네이버 현재가 이력, 다나와 백업, 다나와 월별 추이, 수동 seed를 함께 반환할 수 있다.
       security:
         - bearerAuth: []
       parameters:
@@ -298,7 +486,7 @@ paths:
           name: source
           schema:
             type: string
-          description: "특정 가격 출처만 조회할 때 사용한다. 예: NAVER_SHOPPING_SEARCH"
+          description: "특정 가격 출처만 조회할 때 사용한다. 생략하면 NAVER_SHOPPING_SEARCH, DANAWA_BACKUP, DANAWA_PRICE_TREND, MANUAL_CURRENT_LINEUP 등 저장된 전체 이력을 조회한다."
         - in: query
           name: limit
           schema:
@@ -321,6 +509,25 @@ paths:
       responses:
         "200":
           description: 현재 견적초안. active draft가 없으면 status=EMPTY로 반환한다.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/QuoteDraftDto"
+  /api/quote-drafts/current/apply-ai-build:
+    put:
+      summary: AI 추천 조합을 현재 견적초안에 batch 적용
+      description: conflictPolicy=REPLACE만 지원한다. 현재 active 견적초안의 모든 항목을 soft delete한 뒤 요청 items를 하나의 AI 추천 조합으로 다시 담는다.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AiBuildApplyRequest"
+      responses:
+        "200":
+          description: 갱신된 견적초안
           content:
             application/json:
               schema:
@@ -424,6 +631,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PriceAlertDto"
+        "409":
+          description: 같은 사용자, 부품, 목표가의 ACTIVE 알림이 이미 있음
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /api/admin/price-jobs:
     get:
       summary: 관리자 가격 수집 작업 목록
@@ -442,14 +655,9 @@ paths:
   /api/admin/price-jobs/run:
     post:
       summary: 가격 수집 작업 실행
+      description: active QUEUED/RUNNING job이 없으면 QUEUED job을 만들고 RabbitMQ worker에 price.refresh 메시지를 발행한다.
       security:
         - bearerAuth: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/PriceJobRunRequest"
       responses:
         "201":
           description: 생성된 가격 수집 작업
@@ -457,6 +665,209 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PriceJobDto"
+        "409":
+          description: 이미 QUEUED 또는 RUNNING 가격 Job이 있음
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/admin/parts:
+    get:
+      summary: 관리자 부품 목록 조회
+      description: ACTIVE/INACTIVE/DISCONTINUED/DELETED를 포함해 내부 자산 운영 목록을 조회한다.
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: category
+          schema:
+            $ref: "#/components/schemas/PartCategory"
+        - in: query
+          name: status
+          schema:
+            type: string
+            enum: [ACTIVE, INACTIVE, DISCONTINUED, DELETED]
+        - in: query
+          name: q
+          schema:
+            type: string
+        - in: query
+          name: manufacturer
+          schema:
+            type: string
+        - in: query
+          name: minPrice
+          schema:
+            type: integer
+            minimum: 0
+        - in: query
+          name: maxPrice
+          schema:
+            type: integer
+            minimum: 0
+        - in: query
+          name: includeDeleted
+          schema:
+            type: boolean
+            default: false
+        - in: query
+          name: page
+          schema:
+            type: integer
+            default: 0
+        - in: query
+          name: size
+          schema:
+            type: integer
+            default: 20
+            maximum: 100
+        - in: query
+          name: sort
+          schema:
+            type: string
+            enum: [category, updated_desc, price_asc, price_desc, name]
+      responses:
+        "200":
+          description: 관리자 부품 목록
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminPartPage"
+    post:
+      summary: 관리자 부품 수동 생성
+      description: 새 부품을 INACTIVE 초안으로 생성한다.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminPartUpsertRequest"
+      responses:
+        "200":
+          description: 생성된 부품
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminPartDto"
+  /api/admin/parts/quality-report:
+    get:
+      summary: 관리자 내부 자산 품질 리포트
+      description: ACTIVE 내부 자산 기준으로 Tool-ready 누락, 필수 스펙 누락, benchmark 누락, FPS coverage gap, alias 검수 큐를 읽기 전용으로 집계한다. 사용자 부품 API 응답은 바꾸지 않는다.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: 내부 자산 품질 리포트
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminPartQualityReportResponse"
+  /api/admin/parts/{id}:
+    get:
+      summary: 관리자 부품 상세 조회
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/PublicId"
+      responses:
+        "200":
+          description: 관리자 부품 상세
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminPartDto"
+    patch:
+      summary: 관리자 부품 수정
+      description: 기본 정보, 상태, 카테고리별 스펙 JSON을 수정한다. ACTIVE 전환은 필수 스펙 validator를 통과해야 한다.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/PublicId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminPartUpsertRequest"
+      responses:
+        "200":
+          description: 수정된 부품
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminPartDto"
+    delete:
+      summary: 관리자 부품 soft delete
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/PublicId"
+      responses:
+        "200":
+          description: 삭제 처리 결과
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminPartDeleteResponse"
+  /api/admin/parts/{id}/restore:
+    post:
+      summary: 관리자 부품 복구
+      description: soft delete를 해제하고 INACTIVE 초안으로 복구한다.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/PublicId"
+      responses:
+        "200":
+          description: 복구된 부품
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminPartDto"
+  /api/admin/parts/{id}/manual-price:
+    post:
+      summary: 관리자 대표가 수동 보정
+      description: parts.price를 수정하고 price_snapshots.source=ADMIN_MANUAL 이력을 남긴다.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/PublicId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminManualPriceRequest"
+      responses:
+        "200":
+          description: 가격 보정 후 부품
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminPartDto"
+  /api/admin/parts/{id}/external-offer:
+    patch:
+      summary: 관리자 대표 offer 수동 보정
+      description: part_external_offers.source=ADMIN_MANUAL row를 upsert한다. parts.price는 직접 변경하지 않는다.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/PublicId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminExternalOfferRequest"
+      responses:
+        "200":
+          description: offer 보정 후 부품
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminPartDto"
   /api/admin/parts/external-offers/refresh:
     post:
       summary: 외부 상품 캐시 갱신
@@ -487,6 +898,72 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ExternalOfferRefreshResponse"
+  /api/admin/parts/danawa-price-snapshots/refresh:
+    post:
+      summary: 다나와 백업 가격 이력 수집
+      description: 공개 검색 페이지에서 확인 가능한 가격 후보를 DANAWA_BACKUP source로 저장한다. parts.price는 갱신하지 않고 price_snapshots와 part_external_offers 백업 row만 갱신한다.
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: category
+          schema:
+            $ref: "#/components/schemas/PartCategory"
+        - in: query
+          name: limit
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - in: query
+          name: force
+          schema:
+            type: boolean
+            default: false
+      responses:
+        "200":
+          description: 다나와 백업 가격 이력 수집 결과
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DanawaPriceSnapshotRefreshResponse"
+  /api/admin/parts/danawa-price-trends/refresh:
+    post:
+      summary: 다나와 월별 가격 추이 수집
+      description: 다나와 상품 상세의 공개 6/12/24개월 최저가 추이 그래프 포인트와 현재가를 DANAWA_PRICE_TREND source로 저장한다. parts.price는 갱신하지 않는다.
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: category
+          schema:
+            $ref: "#/components/schemas/PartCategory"
+        - in: query
+          name: limit
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+            default: 286
+        - in: query
+          name: months
+          schema:
+            type: integer
+            enum: [6, 12, 24]
+            default: 6
+        - in: query
+          name: force
+          schema:
+            type: boolean
+            default: false
+      responses:
+        "200":
+          description: 다나와 월별 가격 추이 수집 결과
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DanawaPriceTrendRefreshResponse"
   /api/admin/parts/catalog/refresh:
     post:
       summary: 내부 자산 카탈로그 후보 갱신
@@ -523,6 +1000,600 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PartCatalogRefreshResponse"
+  /api/admin/manufacturer-sources:
+    get:
+      summary: 제조사 신제품 감지 source 목록
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: enabled
+          schema:
+            type: boolean
+        - in: query
+          name: status
+          schema:
+            $ref: "#/components/schemas/ManufacturerSourceStatus"
+        - in: query
+          name: category
+          schema:
+            oneOf:
+              - $ref: "#/components/schemas/PartCategory"
+              - type: string
+                enum: [ALL]
+        - in: query
+          name: includeDeleted
+          schema:
+            type: boolean
+            default: false
+      responses:
+        "200":
+          description: 제조사 source 목록
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ManufacturerSourceListResponse"
+    post:
+      summary: 제조사 신제품 감지 source 생성
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ManufacturerSourceRequest"
+      responses:
+        "200":
+          description: 생성 또는 갱신된 제조사 source
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ManufacturerSourceDto"
+  /api/admin/manufacturer-sources/{id}:
+    get:
+      summary: 제조사 신제품 감지 source 상세
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/PublicId"
+        - in: query
+          name: includeDeleted
+          schema:
+            type: boolean
+            default: false
+      responses:
+        "200":
+          description: 제조사 source 상세
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ManufacturerSourceDto"
+    patch:
+      summary: 제조사 신제품 감지 source 수정
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/PublicId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ManufacturerSourceRequest"
+      responses:
+        "200":
+          description: 수정된 제조사 source
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ManufacturerSourceDto"
+    delete:
+      summary: 제조사 신제품 감지 source soft delete
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/PublicId"
+      responses:
+        "200":
+          description: 삭제 결과
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminPartDeleteResponse"
+  /api/admin/manufacturer-sources/{id}/restore:
+    post:
+      summary: 제조사 신제품 감지 source 복구
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/PublicId"
+      responses:
+        "200":
+          description: 복구된 제조사 source
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ManufacturerSourceDto"
+  /api/admin/manufacturer-sources/{id}/scan:
+    post:
+      summary: 단일 제조사 source scan
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/PublicId"
+        - in: query
+          name: limit
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - in: query
+          name: createCandidates
+          schema:
+            type: boolean
+            default: true
+      responses:
+        "200":
+          description: source scan 결과
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ManufacturerSourceScanResponse"
+  /api/admin/manufacturer-sources/scan:
+    post:
+      summary: 활성 제조사 source 전체 scan
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: limitPerSource
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - in: query
+          name: createCandidates
+          schema:
+            type: boolean
+            default: true
+      responses:
+        "200":
+          description: 전체 source scan 결과
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ManufacturerSourcesScanResponse"
+  /api/admin/manufacturer-posts:
+    get:
+      summary: 제조사 공식 게시글 감지 목록
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: status
+          schema:
+            $ref: "#/components/schemas/ManufacturerPostClassificationStatus"
+        - in: query
+          name: category
+          schema:
+            $ref: "#/components/schemas/PartCategory"
+        - in: query
+          name: includeDeleted
+          schema:
+            type: boolean
+            default: false
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Size"
+      responses:
+        "200":
+          description: 제조사 게시글 목록
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ManufacturerPostListResponse"
+    post:
+      summary: 제조사 공식 게시글 수동 등록
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ManufacturerPostRequest"
+      responses:
+        "200":
+          description: 등록된 제조사 게시글
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ManufacturerPostDto"
+  /api/admin/manufacturer-posts/{id}:
+    get:
+      summary: 제조사 공식 게시글 상세
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/PublicId"
+        - in: query
+          name: includeDeleted
+          schema:
+            type: boolean
+            default: false
+      responses:
+        "200":
+          description: 제조사 게시글 상세
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ManufacturerPostDto"
+    patch:
+      summary: 제조사 공식 게시글 분류 수정
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/PublicId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ManufacturerPostRequest"
+      responses:
+        "200":
+          description: 수정된 제조사 게시글
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ManufacturerPostDto"
+    delete:
+      summary: 제조사 공식 게시글 soft delete
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/PublicId"
+      responses:
+        "200":
+          description: 삭제 결과
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminPartDeleteResponse"
+  /api/admin/manufacturer-posts/{id}/restore:
+    post:
+      summary: 제조사 공식 게시글 복구
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/PublicId"
+      responses:
+        "200":
+          description: 복구된 제조사 게시글
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ManufacturerPostDto"
+  /api/admin/manufacturer-posts/{id}/create-candidate:
+    post:
+      summary: 제조사 게시글에서 내부 자산 후보 재생성
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/PublicId"
+      responses:
+        "200":
+          description: 후보 생성 결과
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /api/admin/manufacturer-posts/{id}/ai-asset-draft:
+    post:
+      summary: 제조사 게시글 AI 후보 생성 및 INACTIVE 자산 초안화
+      description: AI가 공식 게시글 본문을 구조화해 신제품 여부, 검색어, 카테고리별 specAttributes 초안을 추출하고 네이버 검색 후보를 만든 뒤, 가능하면 INACTIVE 내부 자산 초안까지 연결한다. 추출 스펙은 후보 raw_payload를 거쳐 parts.attributes에 반영되며, ACTIVE 게시는 별도 관리자 검수로만 수행한다.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/PublicId"
+      responses:
+        "200":
+          description: AI 자산 초안화 결과
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ManufacturerPostAiAssetDraftResponse"
+        "428":
+          description: OPENAI_API_KEY 등 AI 선행 설정 누락
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "502":
+          description: AI JSON 계약 위반 또는 외부 LLM 호출 실패
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/admin/part-catalog-candidates:
+    get:
+      summary: 내부 자산 후보 목록
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: status
+          schema:
+            type: string
+            enum: [DISCOVERED, PUBLISHED, REJECTED]
+        - in: query
+          name: category
+          schema:
+            $ref: "#/components/schemas/PartCategory"
+        - in: query
+          name: source
+          schema:
+            type: string
+        - in: query
+          name: includeDeleted
+          schema:
+            type: boolean
+            default: false
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Size"
+      responses:
+        "200":
+          description: 후보 목록
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PartCatalogCandidateListResponse"
+  /api/admin/part-catalog-candidates/{id}:
+    get:
+      summary: 내부 자산 후보 상세
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/PublicId"
+        - in: query
+          name: includeDeleted
+          schema:
+            type: boolean
+            default: false
+      responses:
+        "200":
+          description: 내부 자산 후보 상세
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PartCatalogCandidateDto"
+    patch:
+      summary: 내부 자산 후보 수정
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/PublicId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PartCatalogCandidateUpdateRequest"
+      responses:
+        "200":
+          description: 수정된 내부 자산 후보
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PartCatalogCandidateDto"
+    delete:
+      summary: 내부 자산 후보 soft delete
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/PublicId"
+      responses:
+        "200":
+          description: 삭제 결과
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminPartDeleteResponse"
+  /api/admin/part-catalog-candidates/{id}/restore:
+    post:
+      summary: 내부 자산 후보 복구
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/PublicId"
+      responses:
+        "200":
+          description: 복구된 내부 자산 후보
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PartCatalogCandidateDto"
+  /api/admin/part-catalog-candidates/{id}/approve:
+    post:
+      summary: 후보를 INACTIVE 내부 자산 초안으로 승인
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/PublicId"
+      responses:
+        "200":
+          description: 승인 결과
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PartCatalogCandidateDecisionResponse"
+  /api/admin/part-catalog-candidates/{id}/reject:
+    post:
+      summary: 내부 자산 후보 거절
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/PublicId"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason:
+                  type: string
+      responses:
+        "200":
+          description: 거절 결과
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PartCatalogCandidateDecisionResponse"
+  /api/admin/part-catalog-candidates/{id}/refresh-offers:
+    post:
+      summary: 후보의 네이버 쇼핑 offer 재검색
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/PublicId"
+      responses:
+        "200":
+          description: offer 재검색 결과
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PartCatalogCandidateOfferRefreshResponse"
+  /api/admin/part-alias-review-items:
+    get:
+      summary: 부품 alias 및 스펙 검수 큐 조회
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [OPEN, RESOLVED, IGNORED]
+        - name: category
+          in: query
+          schema:
+            $ref: "#/components/schemas/PartCategory"
+        - name: targetField
+          in: query
+          schema:
+            type: string
+        - name: sourceType
+          in: query
+          schema:
+            type: string
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Size"
+      responses:
+        "200":
+          description: 검수 큐 목록
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PartAliasReviewItemListResponse"
+  /api/admin/part-alias-review-items/summary:
+    get:
+      summary: 부품 alias 및 스펙 검수 큐 요약
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: category, targetField, sourceType별 열린 검수 큐 요약
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PartAliasReviewSummaryResponse"
+  /api/admin/part-alias-review-items/{id}/resolve:
+    post:
+      summary: 검수 큐 항목 해결 및 alias rule 생성
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/PublicId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PartAliasResolveRequest"
+      responses:
+        "200":
+          description: 해결된 검수 항목
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PartAliasReviewItemDto"
+  /api/admin/part-alias-review-items/{id}/ignore:
+    post:
+      summary: 검수 큐 항목 무시
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/PublicId"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                note:
+                  type: string
+      responses:
+        "200":
+          description: 무시 처리된 검수 항목
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PartAliasReviewItemDto"
+  /api/admin/part-alias-rules:
+    get:
+      summary: 부품 alias rule 목록
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: category
+          in: query
+          schema:
+            $ref: "#/components/schemas/PartCategory"
+        - name: targetField
+          in: query
+          schema:
+            type: string
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Size"
+      responses:
+        "200":
+          description: alias rule 목록
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PartAliasRuleListResponse"
+    post:
+      summary: 부품 alias rule 수동 등록
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PartAliasResolveRequest"
+      responses:
+        "200":
+          description: 등록된 alias rule
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PartAliasRuleDto"
   /api/tools/compatibility/check:
     post:
       summary: 호환성 Tool check
@@ -573,7 +1644,7 @@ paths:
       responses:
         "200":
           $ref: "#/components/responses/ToolCheckSuccess"
-  /api/agent/sessions:
+  /api/ai/agent-sessions:
     post:
       summary: Agent 세션 생성
       security:
@@ -591,28 +1662,28 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/AgentSessionDto"
-  /api/agent/sessions/{id}/run:
+  /api/ai/agent-sessions/{id}/run:
     post:
       summary: Agent 세션 실행 시작
+      description: QUEUED Agent 세션에 RabbitMQ agent.run 메시지를 발행한다. worker가 메시지를 수신한 뒤 RUNNING 이후 상태 전이를 수행한다.
       security:
         - bearerAuth: []
       parameters:
         - $ref: "#/components/parameters/PublicId"
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              additionalProperties: false
       responses:
         "200":
-          description: RUNNING 상태로 전이된 Agent 세션
+          description: 실행 메시지가 발행된 Agent 세션
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/AgentSessionDto"
-  /api/agent/sessions/{id}:
+        "409":
+          description: QUEUED 상태가 아닌 Agent 세션 실행 요청
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/ai/agent-sessions/{id}:
     get:
       summary: Agent 세션 상세
       security:
@@ -636,8 +1707,27 @@ paths:
           name: q
           schema:
             type: string
+        - in: query
+          name: purpose
+          schema:
+            type: string
+            enum: [REQUIREMENT_PARSE, BUILD_RECOMMEND, BUILD_EXPLAIN, AS_ANALYZE]
+          description: 재사용 RAG 청크 목적 필터
+        - in: query
+          name: sourceType
+          schema:
+            type: string
+            enum: [GUIDE, INTERNAL_RULE, BENCHMARK, PART_SPEC, TROUBLESHOOTING]
+          description: 재사용 RAG 청크 출처 유형 필터
         - $ref: "#/components/parameters/Page"
         - $ref: "#/components/parameters/Size"
+        - in: query
+          name: limit
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+          description: size 별칭. size가 있으면 size가 우선한다.
       responses:
         "200":
           description: RAG 근거 후보
@@ -753,7 +1843,7 @@ paths:
           description: 내부 benchmark용 profile override. 사용자 화면은 보내지 않는다.
           schema:
             type: string
-            enum: [AS_CHAT_FAST, AS_CHAT_NANO_FAST, AS_CHAT_BALANCED, AS_CHAT_HIGH_QUALITY]
+            enum: [AS_CHAT_FAST, AS_CHAT_54_FAST, AS_CHAT_54_MINI_FAST, AS_CHAT_NANO_FAST, AS_CHAT_BALANCED, AS_CHAT_HIGH_QUALITY]
       requestBody:
         required: true
         content:
@@ -792,7 +1882,7 @@ paths:
           description: 내부 benchmark용 profile override. 사용자 화면은 보내지 않는다.
           schema:
             type: string
-            enum: [AS_CHAT_FAST, AS_CHAT_NANO_FAST, AS_CHAT_BALANCED, AS_CHAT_HIGH_QUALITY]
+            enum: [AS_CHAT_FAST, AS_CHAT_54_FAST, AS_CHAT_54_MINI_FAST, AS_CHAT_NANO_FAST, AS_CHAT_BALANCED, AS_CHAT_HIGH_QUALITY]
       requestBody:
         required: true
         content:
@@ -890,6 +1980,21 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ToolInvocationDto"
+  /api/admin/rag-evidence:
+    get:
+      summary: 관리자 RAG 근거 목록
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Size"
+      responses:
+        "200":
+          description: 관리자 RAG 근거 목록
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminRagEvidencePage"
   /api/admin/rag-evidence/{id}:
     get:
       summary: 관리자 RAG 근거 상세
@@ -904,6 +2009,37 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/AdminRagEvidenceDto"
+  /api/admin/rag-embeddings/backfill:
+    post:
+      summary: reusable RAG chunk embedding 백필
+      description: Flyway가 아닌 관리자 수동 작업으로 agent_session_id가 없는 rag_evidence row의 pgvector embedding을 생성하거나 갱신한다.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                limit:
+                  type: integer
+                  minimum: 1
+                  maximum: 500
+                  default: 200
+      responses:
+        "200":
+          description: RAG embedding 백필 결과
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RagEmbeddingBackfillResponse"
+        "428":
+          description: OPENAI_API_KEY 등 embedding 선행 설정 누락
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /api/admin/as-tickets:
     get:
       summary: 관리자 AS 티켓 목록
@@ -935,6 +2071,7 @@ paths:
                 $ref: "#/components/schemas/AsTicketDto"
     patch:
       summary: 관리자 AS 티켓 수정
+      description: payload는 status, assignedAdminId, adminNote와 PC Agent 검수 필드(reviewStatus, supportDecision, riskLevel, autoResponseAllowed)를 허용한다. 허용되지 않는 상태 전이는 409로 거절하고 admin_audit_logs에 기록한다.
       security:
         - bearerAuth: []
       parameters:
@@ -952,6 +2089,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/AsTicketDto"
+        "409":
+          description: 허용되지 않는 AS 티켓 상태 전이
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 components:
   securitySchemes:
     bearerAuth:
@@ -1009,7 +2152,91 @@ components:
           type: string
         details:
           type: object
+          description: >
+            Tool-specific detail object. For performance Tool responses this may include
+            cpuBenchmarkScore, gpuBenchmarkScore, and gameFpsEvidence items shaped
+            like GameFpsEvidenceDto. gameFpsEvidenceStatus is included only when
+            gameFpsEvidence has at least one row.
           additionalProperties: true
+    GameFpsEvidenceDto:
+      type: object
+      required: [id, gameTitle, gameKey, resolution, graphicsPreset, avgFps, sourceName, sourceUrl, confidence, match]
+      properties:
+        id:
+          type: string
+          format: uuid
+        gameTitle:
+          type: string
+        gameKey:
+          type: string
+        resolution:
+          type: string
+          enum: [FHD, QHD, 4K]
+        graphicsPreset:
+          type: string
+        avgFps:
+          type: number
+          format: double
+        onePercentLowFps:
+          type: number
+          format: double
+          nullable: true
+        sourceName:
+          type: string
+        sourceUrl:
+          type: string
+        sourceCheckedAt:
+          type: string
+          format: date
+        confidence:
+          $ref: "#/components/schemas/Confidence"
+        match:
+          type: object
+          required: [gameMatched, resolutionMatched, gpuClassMatched, cpuClassMatched, exactGpuPartMatched, exactCpuPartMatched, evidenceExactness]
+          properties:
+            requestedGameKey:
+              type: string
+              nullable: true
+            requestedResolution:
+              type: string
+              nullable: true
+            selectedCpuClass:
+              type: string
+              nullable: true
+            selectedGpuClass:
+              type: string
+              nullable: true
+            sourceCpuClass:
+              type: string
+              nullable: true
+            sourceGpuClass:
+              type: string
+              nullable: true
+            hardwareScope:
+              type: string
+              nullable: true
+            gameMatched:
+              type: boolean
+            resolutionMatched:
+              type: boolean
+            cpuClassMatched:
+              type: boolean
+            gpuClassMatched:
+              type: boolean
+            exactCpuPartMatched:
+              type: boolean
+            exactGpuPartMatched:
+              type: boolean
+            evidenceExactness:
+              type: string
+        sourceContext:
+          type: object
+          additionalProperties: true
+        notes:
+          type: string
+          nullable: true
+        guaranteePolicy:
+          type: string
     HealthResponse:
       type: object
       required: [status]
@@ -1043,6 +2270,18 @@ components:
     AsTicketStatus:
       type: string
       enum: [OPEN, ASSIGNED, IN_PROGRESS, RESOLVED, CLOSED, CANCELLED]
+    AsTicketAnalysisStatus:
+      type: string
+      enum: [NOT_STARTED, QUEUED, ANALYZING, RULE_READY, LLM_READY, FAILED]
+    AsTicketReviewStatus:
+      type: string
+      enum: [NOT_REQUIRED, REQUIRED, IN_REVIEW, APPROVED, REJECTED]
+    AsTicketSupportDecision:
+      type: string
+      enum: [SELF_SOLVABLE, REMOTE_POSSIBLE, VISIT_REQUIRED, NEEDS_MORE_INFO]
+    RiskLevel:
+      type: string
+      enum: [LOW, MEDIUM, HIGH, CRITICAL]
     LogUploadStatus:
       type: string
       enum: [UPLOADED, PROCESSING, FAILED]
@@ -1216,11 +2455,13 @@ components:
             $ref: "#/components/schemas/WarningDto"
         evidenceIds:
           type: array
+          description: Agent worker 완료 전에는 빈 배열일 수 있다.
           items:
             type: string
             format: uuid
         toolResults:
           type: array
+          description: Agent worker 완료 전에는 빈 배열일 수 있다.
           items:
             $ref: "#/components/schemas/ToolResultDto"
     BuildDto:
@@ -1276,7 +2517,9 @@ components:
       required: [category, partId, name, price]
       properties:
         category:
-          $ref: "#/components/schemas/PartCategory"
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/PartCategory"
         partId:
           type: string
           format: uuid
@@ -1290,6 +2533,522 @@ components:
         attributes:
           type: object
           additionalProperties: true
+    AiBuildTier:
+      type: string
+      enum: [budget, balanced, performance]
+    AiBuildChatAnswerType:
+      type: string
+      enum: [BUDGET, PART, GENERAL]
+    BuildGraphSource:
+      type: string
+      enum: [AI_BUILD, QUOTE_DRAFT_CURRENT]
+    BuildGraphView:
+      type: string
+      enum: [FOCUSED, FULL]
+    BuildGraphMode:
+      type: string
+      enum: [BUILD_OVERVIEW, PART_IMPACT, ISSUE_PATH, DRAFT_ACTION]
+    BuildGraphNodeType:
+      type: string
+      enum: [PART, CONSTRAINT, ISSUE, ACTION]
+    BuildGraphEdgeType:
+      type: string
+      enum: [REQUIRES, AFFECTS, BLOCKS, SUGGESTS]
+    AiDraftActionType:
+      type: string
+      enum: [OPEN_ROUTE, ADD_BUILD_TO_DRAFT, ADD_PART_TO_DRAFT, REPLACE_DRAFT_PART, REMOVE_DRAFT_PART, UPDATE_DRAFT_QUANTITY, ASK_FOLLOW_UP]
+    AiBuildChatRequest:
+      type: object
+      required: [message]
+      properties:
+        message:
+          type: string
+        currentBuilds:
+          type: array
+          items:
+            $ref: "#/components/schemas/AiBuildRecommendationDto"
+        appliedPartPreferences:
+          type: array
+          items:
+            $ref: "#/components/schemas/AiAppliedPartPreferenceDto"
+        currentQuoteDraft:
+          description: /self-quote 챗봇에서만 전달하는 현재 견적초안 문맥. 서버는 이 값으로 action만 제안하고 직접 저장하지 않는다.
+          allOf:
+            - $ref: "#/components/schemas/QuoteDraftDto"
+    AiBuildChatResponse:
+      type: object
+      required: [answerType, message, builds, warnings]
+      properties:
+        answerType:
+          $ref: "#/components/schemas/AiBuildChatAnswerType"
+        message:
+          type: string
+        builds:
+          type: array
+          description: 예산 질문은 추천 build 3개를 반환한다. 부품 질문에서 currentBuilds가 없으면 빈 배열이다.
+          items:
+            $ref: "#/components/schemas/AiBuildRecommendationDto"
+        partRecommendation:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/AiPartRecommendationDto"
+        actions:
+          type: array
+          description: 사용자 화면 이동 또는 견적초안 변경 action. OPEN_ROUTE는 fast route 또는 LLM routeIntent가 고확신일 때만 내려오며, 프론트는 route allowlist를 재검증해야 한다. 견적초안 저장은 quote-drafts API가 수행한다.
+          items:
+            $ref: "#/components/schemas/AiDraftActionDto"
+        warnings:
+          type: array
+          items:
+            type: string
+        evidenceIds:
+          type: array
+          items:
+            type: string
+          description: Build chat RAG 검색에 사용된 reusable evidence public id 목록
+        agentSessionId:
+          type: string
+          nullable: true
+          description: 저장 가능한 Agent root가 있을 때만 채워진다. 홈 챗봇 단독 대화는 null일 수 있다.
+    RecommendationEventType:
+      type: string
+      enum: [IMPRESSION, CLICK, DETAIL_VIEW, SAVE, CHANGE_ADOPTED, ADD_BUILD_TO_DRAFT, ORDER_INTENT, REJECT, CHANGE_REVERTED]
+    RecommendationEventRequest:
+      type: object
+      required: [eventType]
+      properties:
+        eventType:
+          $ref: "#/components/schemas/RecommendationEventType"
+        sourceSurface:
+          type: string
+          example: BUILD_CHAT
+        recommendationId:
+          type: string
+          nullable: true
+        buildId:
+          type: string
+          format: uuid
+          nullable: true
+        partId:
+          type: string
+          format: uuid
+          nullable: true
+        asTicketId:
+          type: string
+          format: uuid
+          nullable: true
+        category:
+          $ref: "#/components/schemas/PartCategory"
+        rankPosition:
+          type: integer
+          nullable: true
+        idempotencyKey:
+          type: string
+          nullable: true
+        metadata:
+          type: object
+          additionalProperties: true
+        eventPayload:
+          type: object
+          additionalProperties: true
+    AdminAsRecommendationFeedbackRequest:
+      type: object
+      properties:
+        reason:
+          type: string
+        relatedPartId:
+          type: string
+          format: uuid
+          nullable: true
+        recommendationId:
+          type: string
+          nullable: true
+        category:
+          $ref: "#/components/schemas/PartCategory"
+        metadata:
+          type: object
+          additionalProperties: true
+    RecommendationEventDto:
+      type: object
+      required: [id, eventType, labelScore, sourceSurface, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        eventType:
+          type: string
+        labelScore:
+          type: number
+        sourceSurface:
+          type: string
+        recommendationId:
+          type: string
+          nullable: true
+        category:
+          type: string
+          nullable: true
+        rankPosition:
+          type: integer
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+    HomeRecommendedPartsResponse:
+      type: object
+      required: [items, generatedAt, fallbackUsed]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/HomeRecommendedPartDto"
+        generatedAt:
+          type: string
+          format: date-time
+        fallbackUsed:
+          type: boolean
+          description: XGBoost scorer를 쓰지 못해 deterministic fallback 랭킹을 사용했는지 여부
+    HomeRecommendedPartDto:
+      type: object
+      required: [recommendationId, rankPosition, part, scoreSource, reasonTags]
+      properties:
+        recommendationId:
+          type: string
+        rankPosition:
+          type: integer
+        part:
+          $ref: "#/components/schemas/PartDto"
+        scoreSource:
+          type: string
+          enum: [XGBOOST, FALLBACK]
+        modelVersion:
+          type: string
+          nullable: true
+        reasonTags:
+          type: array
+          items:
+            type: string
+    RecommendationModelVersionsResponse:
+      type: object
+      required: [items, page, size, total]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/RecommendationModelVersionDto"
+        page:
+          type: integer
+        size:
+          type: integer
+        total:
+          type: integer
+    RecommendationModelVersionDto:
+      type: object
+      required: [id, modelName, modelVersion, algorithm, status, metrics, featureSchema, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        modelName:
+          type: string
+        modelVersion:
+          type: string
+        algorithm:
+          type: string
+        artifactPath:
+          type: string
+          nullable: true
+        status:
+          type: string
+        trainedFrom:
+          type: string
+          nullable: true
+        trainedTo:
+          type: string
+          nullable: true
+        metrics:
+          type: object
+          additionalProperties: true
+        featureSchema:
+          type: object
+          additionalProperties: true
+        activatedAt:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+    BuildGraphResolveRequest:
+      type: object
+      required: [source]
+      properties:
+        source:
+          $ref: "#/components/schemas/BuildGraphSource"
+        view:
+          $ref: "#/components/schemas/BuildGraphView"
+        items:
+          type: array
+          description: AI_BUILD source에서만 사용한다. 서버는 partId 기준으로 현재 DB 가격과 attributes를 다시 조회한다.
+          items:
+            type: object
+            required: [partId, category, quantity]
+            properties:
+              partId:
+                type: string
+              category:
+                $ref: "#/components/schemas/PartCategory"
+              quantity:
+                type: integer
+                minimum: 1
+                maximum: 9
+        budgetWon:
+          type: integer
+          nullable: true
+        focus:
+          $ref: "#/components/schemas/BuildGraphFocusDto"
+    BuildGraphFocusDto:
+      type: object
+      required: [mode]
+      properties:
+        mode:
+          $ref: "#/components/schemas/BuildGraphMode"
+        category:
+          $ref: "#/components/schemas/PartCategory"
+        partId:
+          type: string
+        tool:
+          type: string
+          enum: [compatibility, power, size, performance, price]
+    BuildGraphResolveResponse:
+      type: object
+      required: [mode, summary, nodes, edges, focusNodeIds, insights, toolResults]
+      properties:
+        mode:
+          $ref: "#/components/schemas/BuildGraphMode"
+        summary:
+          type: string
+        nodes:
+          type: array
+          items:
+            $ref: "#/components/schemas/BuildGraphNodeDto"
+        edges:
+          type: array
+          items:
+            $ref: "#/components/schemas/BuildGraphEdgeDto"
+        focusNodeIds:
+          type: array
+          items:
+            type: string
+        insights:
+          type: array
+          items:
+            $ref: "#/components/schemas/BuildGraphInsightDto"
+        toolResults:
+          type: array
+          items:
+            $ref: "#/components/schemas/ToolResultDto"
+    BuildGraphNodeDto:
+      type: object
+      required: [id, type, label, status]
+      properties:
+        id:
+          type: string
+        type:
+          $ref: "#/components/schemas/BuildGraphNodeType"
+        category:
+          type: string
+          nullable: true
+        label:
+          type: string
+        status:
+          $ref: "#/components/schemas/ToolStatus"
+        detail:
+          type: string
+          nullable: true
+        partId:
+          type: string
+          nullable: true
+        price:
+          type: integer
+          nullable: true
+    BuildGraphEdgeDto:
+      type: object
+      required: [id, source, target, type, status, label, summary]
+      properties:
+        id:
+          type: string
+        source:
+          type: string
+        target:
+          type: string
+        type:
+          $ref: "#/components/schemas/BuildGraphEdgeType"
+        status:
+          $ref: "#/components/schemas/ToolStatus"
+        label:
+          type: string
+        summary:
+          type: string
+    BuildGraphInsightDto:
+      type: object
+      required: [id, status, title, description, relatedNodeIds]
+      properties:
+        id:
+          type: string
+        status:
+          $ref: "#/components/schemas/ToolStatus"
+        title:
+          type: string
+        description:
+          type: string
+        relatedNodeIds:
+          type: array
+          items:
+            type: string
+    AiBuildRecommendationDto:
+      type: object
+      required: [id, tier, label, title, summary, totalPrice, badges, budgetWon, budgetLabel, tierLabel, appliedPartCategories, items, toolResults, warnings, confidence]
+      properties:
+        id:
+          type: string
+        tier:
+          $ref: "#/components/schemas/AiBuildTier"
+        label:
+          type: string
+        title:
+          type: string
+        summary:
+          type: string
+        totalPrice:
+          type: integer
+          description: 사용자 표시 가격. 항상 items[].price * items[].quantity 합계이며 LLM 추정값을 사용하지 않는다.
+        badges:
+          type: array
+          items:
+            type: string
+        budgetWon:
+          type: integer
+        budgetLabel:
+          type: string
+        tierLabel:
+          type: string
+        appliedPartCategories:
+          type: array
+          items:
+            $ref: "#/components/schemas/PartCategory"
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/AiBuildItemDto"
+        toolResults:
+          type: array
+          items:
+            $ref: "#/components/schemas/ToolResultDto"
+        warnings:
+          type: array
+          items:
+            type: string
+        confidence:
+          $ref: "#/components/schemas/Confidence"
+    AiBuildItemDto:
+      type: object
+      required: [partId, category, name, quantity, price]
+      properties:
+        partId:
+          type: string
+          format: uuid
+        category:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/PartCategory"
+        name:
+          type: string
+        manufacturer:
+          type: string
+          nullable: true
+        quantity:
+          type: integer
+          minimum: 1
+          maximum: 9
+        price:
+          type: integer
+        note:
+          type: string
+    AiPartRecommendationDto:
+      type: object
+      required: [category, label, intro, options]
+      properties:
+        category:
+          $ref: "#/components/schemas/PartCategory"
+        label:
+          type: string
+        intro:
+          type: string
+        options:
+          type: array
+          items:
+            $ref: "#/components/schemas/AiBuildItemDto"
+    AiAppliedPartPreferenceDto:
+      type: object
+      required: [category, label, appliedAt, options]
+      properties:
+        category:
+          $ref: "#/components/schemas/PartCategory"
+        label:
+          type: string
+        appliedAt:
+          type: string
+          format: date-time
+        options:
+          type: array
+          items:
+            $ref: "#/components/schemas/AiBuildItemDto"
+    AiDraftActionDto:
+      type: object
+      required: [id, type, label, payload, requiresConfirmation]
+      properties:
+        id:
+          type: string
+        type:
+          $ref: "#/components/schemas/AiDraftActionType"
+        label:
+          type: string
+        description:
+          type: string
+        payload:
+          type: object
+          additionalProperties: true
+          description: route 또는 partId, category, quantity 등 사용자 화면 이동/quote draft API 실행에 필요한 값. OPEN_ROUTE route는 /self-quote, /self-quote?category=..., /my/quotes, /requirements/new, /support/new, /support/ai-chat, /checkout, 단일 고확신 ACTIVE 부품의 /parts/{partId}만 허용한다.
+        requiresConfirmation:
+          type: boolean
+          default: false
+    AiBuildApplyRequest:
+      type: object
+      required: [items, conflictPolicy]
+      properties:
+        buildId:
+          type: string
+          nullable: true
+        conflictPolicy:
+          type: string
+          enum: [REPLACE]
+        items:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/AiBuildApplyItem"
+    AiBuildApplyItem:
+      type: object
+      required: [partId, category, quantity]
+      properties:
+        partId:
+          type: string
+          format: uuid
+        category:
+          $ref: "#/components/schemas/PartCategory"
+        quantity:
+          type: integer
+          minimum: 1
+          maximum: 9
     ChangePartRequest:
       type: object
       required: [category, partId]
@@ -1435,6 +3194,10 @@ components:
           nullable: true
           allOf:
             - $ref: "#/components/schemas/PartExternalOfferDto"
+        compatibility:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/PartCompatibilityDto"
     PartExternalOfferDto:
       type: object
       properties:
@@ -1458,6 +3221,290 @@ components:
         refreshedAt:
           type: string
           format: date-time
+          nullable: true
+    PartCompatibilityDto:
+      type: object
+      required: [status, statusLabel, summary, checkedTools]
+      properties:
+        status:
+          $ref: "#/components/schemas/ToolStatus"
+        statusLabel:
+          type: string
+          enum: [호환됨, 간섭 주의, 안 맞음]
+        summary:
+          type: string
+        checkedTools:
+          type: array
+          items:
+            type: string
+            enum: [compatibility, power, size, performance, price]
+    CompatiblePartCandidateRequest:
+      type: object
+      required: [source, category]
+      properties:
+        source:
+          $ref: "#/components/schemas/BuildGraphSource"
+        category:
+          $ref: "#/components/schemas/PartCategory"
+        items:
+          type: array
+          description: AI_BUILD source에서만 사용한다. QUOTE_DRAFT_CURRENT에서는 서버가 현재 로그인 사용자의 견적초안을 직접 읽는다.
+          items:
+            $ref: "#/components/schemas/CompatibleCandidateItemInput"
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 10
+          default: 5
+    CompatibleCandidateItemInput:
+      type: object
+      required: [partId, category, quantity]
+      properties:
+        partId:
+          type: string
+          format: uuid
+        category:
+          $ref: "#/components/schemas/PartCategory"
+        quantity:
+          type: integer
+          minimum: 1
+          maximum: 9
+    CompatiblePartCandidateResponse:
+      type: object
+      required: [category, items, rejectedCount, warnings]
+      properties:
+        category:
+          $ref: "#/components/schemas/PartCategory"
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/CompatiblePartCandidateDto"
+        rejectedCount:
+          type: integer
+          minimum: 0
+        warnings:
+          type: array
+          items:
+            type: string
+    CompatiblePartCandidateDto:
+      type: object
+      required: [part, status, statusLabel, summary, checkedTools]
+      properties:
+        part:
+          $ref: "#/components/schemas/PartDto"
+        status:
+          $ref: "#/components/schemas/ToolStatus"
+        statusLabel:
+          type: string
+          enum: [여유 있음, 간섭 주의, 장착 불가]
+        summary:
+          type: string
+        checkedTools:
+          type: array
+          items:
+            type: string
+            enum: [compatibility, power, size, performance, price]
+    AdminPartDto:
+      type: object
+      required: [id, category, name, price, status, attributes, toolReady, missingRequiredFields]
+      properties:
+        id:
+          type: string
+          format: uuid
+        category:
+          $ref: "#/components/schemas/PartCategory"
+        name:
+          type: string
+        manufacturer:
+          type: string
+          nullable: true
+        price:
+          type: integer
+        status:
+          $ref: "#/components/schemas/GenericStatus"
+        attributes:
+          type: object
+          additionalProperties: true
+        toolReady:
+          type: boolean
+        missingRequiredFields:
+          type: array
+          items:
+            type: string
+        createdAt:
+          type: string
+          format: date-time
+          nullable: true
+        updatedAt:
+          type: string
+          format: date-time
+          nullable: true
+        deletedAt:
+          type: string
+          format: date-time
+          nullable: true
+        externalOffer:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/PartExternalOfferDto"
+    AdminPartPage:
+      type: object
+      required: [items, page, size, total]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminPartDto"
+        page:
+          type: integer
+        size:
+          type: integer
+        total:
+          type: integer
+    AdminPartQualityReportResponse:
+      type: object
+      required: [categories, summary, actionItems]
+      properties:
+        categories:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminPartQualityReportCategory"
+        summary:
+          $ref: "#/components/schemas/AdminPartQualityReportSummary"
+        actionItems:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminPartQualityReportActionItem"
+        generatedAt:
+          type: string
+          format: date-time
+    AdminPartQualityReportCategory:
+      type: object
+      required: [category, activeParts, toolReadyMissing, requiredSpecMissing, benchmarkMissing, fpsCoverageGap, aliasReviewOpen]
+      properties:
+        category:
+          $ref: "#/components/schemas/PartCategory"
+        activeParts:
+          type: integer
+        toolReadyMissing:
+          type: integer
+        requiredSpecMissing:
+          type: integer
+        benchmarkMissing:
+          type: integer
+        fpsCoverageGap:
+          type: integer
+        aliasReviewOpen:
+          type: integer
+    AdminPartQualityReportSummary:
+      type: object
+      required: [activeParts, toolReadyMissing, requiredSpecMissing, benchmarkMissing, fpsCoverageGap, aliasReviewOpen]
+      properties:
+        activeParts:
+          type: integer
+        toolReadyMissing:
+          type: integer
+        requiredSpecMissing:
+          type: integer
+        benchmarkMissing:
+          type: integer
+        fpsCoverageGap:
+          type: integer
+        aliasReviewOpen:
+          type: integer
+    AdminPartQualityReportActionItem:
+      type: object
+      required: [type]
+      properties:
+        type:
+          type: string
+          enum: [MISSING_REQUIRED_SPEC, MISSING_BENCHMARK, FPS_COVERAGE_GAP, ALIAS_REVIEW_OPEN]
+        category:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/PartCategory"
+        partId:
+          type: string
+          format: uuid
+          nullable: true
+        id:
+          type: string
+          format: uuid
+          nullable: true
+        label:
+          type: string
+          nullable: true
+        message:
+          type: string
+          nullable: true
+        targetField:
+          type: string
+          nullable: true
+        sourceType:
+          type: string
+          nullable: true
+        priority:
+          type: string
+          nullable: true
+      additionalProperties: true
+    AdminPartUpsertRequest:
+      type: object
+      properties:
+        category:
+          $ref: "#/components/schemas/PartCategory"
+        name:
+          type: string
+        manufacturer:
+          type: string
+          nullable: true
+        price:
+          type: integer
+          minimum: 0
+        status:
+          $ref: "#/components/schemas/GenericStatus"
+        attributes:
+          type: object
+          additionalProperties: true
+    AdminPartDeleteResponse:
+      type: object
+      required: [id, deleted]
+      properties:
+        id:
+          type: string
+          format: uuid
+        deleted:
+          type: boolean
+    AdminManualPriceRequest:
+      type: object
+      required: [price]
+      properties:
+        price:
+          type: integer
+          minimum: 0
+        reason:
+          type: string
+          nullable: true
+    AdminExternalOfferRequest:
+      type: object
+      properties:
+        searchQuery:
+          type: string
+          nullable: true
+        title:
+          type: string
+          nullable: true
+        imageUrl:
+          type: string
+          nullable: true
+        supplierName:
+          type: string
+          nullable: true
+        offerUrl:
+          type: string
+          nullable: true
+        lowPrice:
+          type: integer
+          minimum: 0
           nullable: true
     QuoteDraftItemUpsertRequest:
       type: object
@@ -1618,12 +3665,6 @@ components:
         createdAt:
           type: string
           format: date-time
-    PriceJobRunRequest:
-      type: object
-      properties:
-        source:
-          type: string
-          example: manual
     PriceJobDto:
       type: object
       required: [id, status, requestedBy]
@@ -1670,6 +3711,75 @@ components:
           type: integer
         message:
           type: string
+    DanawaPriceSnapshotRefreshResponse:
+      type: object
+      required: [configured, limit, attempted, collected, skipped, failed]
+      properties:
+        configured:
+          type: boolean
+        category:
+          $ref: "#/components/schemas/PartCategory"
+          nullable: true
+        limit:
+          type: integer
+        force:
+          type: boolean
+        attempted:
+          type: integer
+        collected:
+          type: integer
+        skipped:
+          type: integer
+        failed:
+          type: integer
+    DanawaPriceTrendRefreshResponse:
+      type: object
+      required: [configured, months, limit, attempted, collectedParts, collectedPoints, skipped, missing, failed]
+      properties:
+        configured:
+          type: boolean
+        category:
+          $ref: "#/components/schemas/PartCategory"
+          nullable: true
+        months:
+          type: integer
+          enum: [6, 12, 24]
+        limit:
+          type: integer
+        force:
+          type: boolean
+        attempted:
+          type: integer
+        collectedParts:
+          type: integer
+        collectedPoints:
+          type: integer
+        skipped:
+          type: integer
+        missing:
+          type: integer
+        failed:
+          type: integer
+        missingItems:
+          type: array
+          items:
+            $ref: "#/components/schemas/RefreshIssue"
+        failedItems:
+          type: array
+          items:
+            $ref: "#/components/schemas/RefreshIssue"
+    RefreshIssue:
+      type: object
+      properties:
+        partId:
+          type: string
+          format: uuid
+        category:
+          $ref: "#/components/schemas/PartCategory"
+        name:
+          type: string
+        reason:
+          type: string
     PartCatalogRefreshResponse:
       type: object
       required: [configured, category, queryCount, limitPerQuery, attempted, discovered, published, failed]
@@ -1700,6 +3810,554 @@ components:
           nullable: true
         message:
           type: string
+    ManufacturerSourceType:
+      type: string
+      enum: [NEWS, PRODUCT_RELEASE, SUPPORT_NEWS, RSS, SITEMAP]
+    ManufacturerSourceStatus:
+      type: string
+      enum: [ACTIVE, PAUSED, ERROR]
+    ManufacturerPostClassificationStatus:
+      type: string
+      enum: [PENDING, PRODUCT_CANDIDATE, IGNORED, FAILED]
+    ManufacturerSourceRequest:
+      type: object
+      properties:
+        manufacturer:
+          type: string
+        categoryScope:
+          oneOf:
+            - $ref: "#/components/schemas/PartCategory"
+            - type: string
+              enum: [ALL]
+        sourceType:
+          $ref: "#/components/schemas/ManufacturerSourceType"
+        sourceUrl:
+          type: string
+        enabled:
+          type: boolean
+        pollIntervalMinutes:
+          type: integer
+          minimum: 30
+          maximum: 10080
+        parserConfig:
+          type: object
+          additionalProperties: true
+        status:
+          $ref: "#/components/schemas/ManufacturerSourceStatus"
+    ManufacturerSourceDto:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        manufacturer:
+          type: string
+        categoryScope:
+          type: string
+        sourceType:
+          $ref: "#/components/schemas/ManufacturerSourceType"
+        sourceUrl:
+          type: string
+        enabled:
+          type: boolean
+        pollIntervalMinutes:
+          type: integer
+        lastCheckedAt:
+          type: string
+          format: date-time
+          nullable: true
+        parserConfig:
+          type: object
+          additionalProperties: true
+        status:
+          $ref: "#/components/schemas/ManufacturerSourceStatus"
+        errorSummary:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+          nullable: true
+        updatedAt:
+          type: string
+          format: date-time
+          nullable: true
+        deletedAt:
+          type: string
+          format: date-time
+          nullable: true
+    ManufacturerSourceListResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ManufacturerSourceDto"
+    ManufacturerSourceScanResponse:
+      type: object
+      properties:
+        sourceId:
+          type: string
+          format: uuid
+        manufacturer:
+          type: string
+        failed:
+          type: boolean
+          description: 외부 제조사 source fetch 또는 parsing 실패 여부. true면 source는 ERROR 상태로 기록되고 다른 source scan은 계속 진행된다.
+        errorSummary:
+          type: string
+          nullable: true
+        unchanged:
+          type: boolean
+        parsedPosts:
+          type: integer
+        newPosts:
+          type: integer
+        updatedPosts:
+          type: integer
+        ignoredPosts:
+          type: integer
+        productPosts:
+          type: integer
+        createdCandidates:
+          type: integer
+        posts:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+    ManufacturerSourcesScanResponse:
+      type: object
+      properties:
+        scannedSources:
+          type: integer
+        newPosts:
+          type: integer
+        createdCandidates:
+          type: integer
+        failedSources:
+          type: integer
+        results:
+          type: array
+          items:
+            $ref: "#/components/schemas/ManufacturerSourceScanResponse"
+    ManufacturerPostRequest:
+      type: object
+      properties:
+        sourceId:
+          type: string
+          format: uuid
+        externalUrl:
+          type: string
+        title:
+          type: string
+        publishedAt:
+          type: string
+          format: date-time
+          nullable: true
+        excerpt:
+          type: string
+          nullable: true
+        classificationStatus:
+          $ref: "#/components/schemas/ManufacturerPostClassificationStatus"
+        detectedCategory:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/PartCategory"
+        detectedProductName:
+          type: string
+          nullable: true
+        confidence:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 1
+          nullable: true
+    ManufacturerPostDto:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        sourceId:
+          type: string
+          format: uuid
+          nullable: true
+        manufacturer:
+          type: string
+        sourceUrl:
+          type: string
+        externalUrl:
+          type: string
+        title:
+          type: string
+        publishedAt:
+          type: string
+          format: date-time
+          nullable: true
+        excerpt:
+          type: string
+          nullable: true
+        classificationStatus:
+          $ref: "#/components/schemas/ManufacturerPostClassificationStatus"
+        detectedCategory:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/PartCategory"
+        detectedProductName:
+          type: string
+          nullable: true
+        confidence:
+          type: number
+          format: double
+          nullable: true
+        catalogCandidateId:
+          type: string
+          format: uuid
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+          nullable: true
+        updatedAt:
+          type: string
+          format: date-time
+          nullable: true
+        deletedAt:
+          type: string
+          format: date-time
+          nullable: true
+    ManufacturerPostListResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ManufacturerPostDto"
+        page:
+          type: integer
+        size:
+          type: integer
+        total:
+          type: integer
+    ManufacturerPostAiAssetDraftResponse:
+      type: object
+      properties:
+        postId:
+          type: string
+          format: uuid
+        aiUsed:
+          type: boolean
+        classificationStatus:
+          $ref: "#/components/schemas/ManufacturerPostClassificationStatus"
+        detectedCategory:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/PartCategory"
+        detectedProductName:
+          type: string
+          nullable: true
+        confidence:
+          type: number
+          format: double
+          nullable: true
+        candidateId:
+          type: string
+          format: uuid
+          nullable: true
+        candidateStatus:
+          type: string
+          nullable: true
+        partId:
+          type: string
+          format: uuid
+          nullable: true
+        partStatus:
+          type: string
+          nullable: true
+        messages:
+          type: array
+          items:
+            type: string
+    PartCatalogCandidateUpdateRequest:
+      type: object
+      properties:
+        category:
+          $ref: "#/components/schemas/PartCategory"
+        searchQuery:
+          type: string
+        title:
+          type: string
+        manufacturerGuess:
+          type: string
+          nullable: true
+        imageUrl:
+          type: string
+          nullable: true
+        supplierName:
+          type: string
+          nullable: true
+        offerUrl:
+          type: string
+          nullable: true
+        lowPrice:
+          type: integer
+          minimum: 0
+          nullable: true
+    PartCatalogCandidateDto:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        source:
+          type: string
+        category:
+          $ref: "#/components/schemas/PartCategory"
+        sourceProductKey:
+          type: string
+          readOnly: true
+          description: 서버가 생성하고 유지하는 외부 후보 중복 방지용 내부 식별키다. 관리자 수정 request에는 포함하지 않는다.
+        searchQuery:
+          type: string
+        title:
+          type: string
+        manufacturerGuess:
+          type: string
+        imageUrl:
+          type: string
+        supplierName:
+          type: string
+        offerUrl:
+          type: string
+        lowPrice:
+          type: integer
+        candidateStatus:
+          type: string
+          enum: [DISCOVERED, PUBLISHED, REJECTED]
+        publishedPartId:
+          type: string
+          format: uuid
+          nullable: true
+        publishedPartStatus:
+          type: string
+          nullable: true
+        rawPayload:
+          type: object
+          additionalProperties: true
+          nullable: true
+        discoveredAt:
+          type: string
+          format: date-time
+          nullable: true
+        lastSeenAt:
+          type: string
+          format: date-time
+          nullable: true
+        updatedAt:
+          type: string
+          format: date-time
+          nullable: true
+        deletedAt:
+          type: string
+          format: date-time
+          nullable: true
+    PartCatalogCandidateListResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/PartCatalogCandidateDto"
+        page:
+          type: integer
+        size:
+          type: integer
+        total:
+          type: integer
+    PartCatalogCandidateDecisionResponse:
+      type: object
+      properties:
+        candidateId:
+          type: string
+          format: uuid
+        publishedPartId:
+          type: string
+          format: uuid
+          nullable: true
+        created:
+          type: boolean
+        partStatus:
+          type: string
+          enum: [ACTIVE, INACTIVE, DISCONTINUED]
+        status:
+          type: string
+          enum: [PUBLISHED, REJECTED]
+        reason:
+          type: string
+          nullable: true
+    PartCatalogCandidateOfferRefreshResponse:
+      type: object
+      properties:
+        configured:
+          type: boolean
+        candidateId:
+          type: string
+          format: uuid
+        updated:
+          type: boolean
+        attempted:
+          type: integer
+        title:
+          type: string
+        lowPrice:
+          type: integer
+        message:
+          type: string
+    PartAliasResolveRequest:
+      type: object
+      required: [aliasText, category, targetField, canonicalValue]
+      properties:
+        aliasText:
+          type: string
+        category:
+          $ref: "#/components/schemas/PartCategory"
+        targetField:
+          type: string
+          example: gpuClass
+        canonicalValue:
+          type: string
+          example: RTX_5070_TI
+        note:
+          type: string
+    PartAliasReviewItemDto:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        sourceType:
+          type: string
+          enum: [PART_ATTRIBUTE, USER_QUERY, NAVER_CANDIDATE, MANUFACTURER_POST, AI_BUILD_CHAT]
+        category:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/PartCategory"
+        targetField:
+          type: string
+          nullable: true
+        aliasText:
+          type: string
+          nullable: true
+        rawValue:
+          type: string
+          nullable: true
+        canonicalSuggestion:
+          type: string
+          nullable: true
+        message:
+          type: string
+          nullable: true
+        status:
+          type: string
+          enum: [OPEN, RESOLVED, IGNORED]
+        resolutionNote:
+          type: string
+          nullable: true
+        rawPayload:
+          type: object
+          additionalProperties: true
+        partId:
+          type: string
+          format: uuid
+          nullable: true
+        partName:
+          type: string
+          nullable: true
+        resolvedAliasRuleId:
+          type: string
+          format: uuid
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+          nullable: true
+    PartAliasReviewItemListResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/PartAliasReviewItemDto"
+        page:
+          type: integer
+        size:
+          type: integer
+        total:
+          type: integer
+    PartAliasReviewSummaryResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              category:
+                nullable: true
+                allOf:
+                  - $ref: "#/components/schemas/PartCategory"
+              targetField:
+                type: string
+                nullable: true
+              sourceType:
+                type: string
+                nullable: true
+              count:
+                type: integer
+    PartAliasRuleDto:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        category:
+          $ref: "#/components/schemas/PartCategory"
+        targetField:
+          type: string
+        aliasText:
+          type: string
+        canonicalValue:
+          type: string
+        status:
+          type: string
+          enum: [ACTIVE, IGNORED, DELETED]
+        source:
+          type: string
+        note:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+          nullable: true
+        updatedAt:
+          type: string
+          format: date-time
+          nullable: true
+    PartAliasRuleListResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/PartAliasRuleDto"
+        page:
+          type: integer
+        size:
+          type: integer
+        total:
+          type: integer
     ToolCheckRequest:
       type: object
       required: [partIds, context]
@@ -1775,6 +4433,9 @@ components:
         - $ref: "#/components/schemas/AgentSessionDto"
         - type: object
           properties:
+            purpose:
+              type: string
+              enum: [REQUIREMENT_PARSE, BUILD_RECOMMEND, BUILD_EXPLAIN, AS_ANALYZE]
             toolInvocations:
               type: array
               items:
@@ -1826,6 +4487,26 @@ components:
               format: uuid
             chunkText:
               type: string
+    RagEmbeddingBackfillResponse:
+      type: object
+      required: [scanned, updated, skipped, reusableTotal, embeddedTotal, embeddingModel, embeddingDimensions]
+      properties:
+        scanned:
+          type: integer
+        updated:
+          type: integer
+        skipped:
+          type: integer
+        reusableTotal:
+          type: integer
+        embeddedTotal:
+          type: integer
+        embeddingModel:
+          type: string
+          example: text-embedding-3-small
+        embeddingDimensions:
+          type: integer
+          example: 1536
     ToolInvocationDto:
       type: object
       required: [id, agentSessionId, toolName, status, confidence, summary]
@@ -1865,7 +4546,7 @@ components:
           format: uuid
         aiProfile:
           type: string
-          enum: [AS_CHAT_FAST, AS_CHAT_NANO_FAST, AS_CHAT_BALANCED, AS_CHAT_HIGH_QUALITY]
+          enum: [AS_CHAT_FAST, AS_CHAT_54_FAST, AS_CHAT_54_MINI_FAST, AS_CHAT_NANO_FAST, AS_CHAT_BALANCED, AS_CHAT_HIGH_QUALITY]
         provider:
           type: string
         model:
@@ -1899,6 +4580,10 @@ components:
         errorCode:
           type: string
           nullable: true
+        requestMetadata:
+          type: object
+          additionalProperties: true
+          description: profile 설정과 stageTimings(firstEventMs, ragReadyMs, toolsReadyMs, llmRunningMs, llmOnlyLatencyMs, doneMs)을 담는다.
         createdAt:
           type: string
           format: date-time
@@ -1960,6 +4645,9 @@ components:
       required: [id, status, symptom]
       properties:
         id:
+          type: string
+          format: uuid
+        userId:
           type: string
           format: uuid
         status:
@@ -2136,8 +4824,23 @@ components:
         id:
           type: string
           format: uuid
+        userId:
+          type: string
+          format: uuid
         status:
           $ref: "#/components/schemas/AsTicketStatus"
+        analysisStatus:
+          $ref: "#/components/schemas/AsTicketAnalysisStatus"
+        reviewStatus:
+          $ref: "#/components/schemas/AsTicketReviewStatus"
+        supportDecision:
+          nullable: true
+          $ref: "#/components/schemas/AsTicketSupportDecision"
+        riskLevel:
+          nullable: true
+          $ref: "#/components/schemas/RiskLevel"
+        autoResponseAllowed:
+          type: boolean
         symptom:
           type: string
         logUploadId:
@@ -2158,9 +4861,11 @@ components:
             additionalProperties: true
         adminNote:
           type: string
+          nullable: true
         resolvedAt:
           type: string
           format: date-time
+          nullable: true
         createdAt:
           type: string
           format: date-time
@@ -2177,6 +4882,17 @@ components:
           format: uuid
         adminNote:
           type: string
+          nullable: true
+        reviewStatus:
+          $ref: "#/components/schemas/AsTicketReviewStatus"
+        supportDecision:
+          nullable: true
+          $ref: "#/components/schemas/AsTicketSupportDecision"
+        riskLevel:
+          nullable: true
+          $ref: "#/components/schemas/RiskLevel"
+        autoResponseAllowed:
+          type: boolean
     AdminDashboardDto:
       type: object
       required: [agentRunning, openTickets, priceJobsRunning, degraded]
@@ -2262,6 +4978,15 @@ components:
               type: array
               items:
                 $ref: "#/components/schemas/ToolInvocationDto"
+    AdminRagEvidencePage:
+      allOf:
+        - $ref: "#/components/schemas/PageMeta"
+        - type: object
+          properties:
+            items:
+              type: array
+              items:
+                $ref: "#/components/schemas/AdminRagEvidenceDto"
     RagEvidencePage:
       allOf:
         - $ref: "#/components/schemas/PageMeta"
