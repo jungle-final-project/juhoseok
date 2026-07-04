@@ -785,8 +785,10 @@ test('selects a featured recommendation and applies every build part to self quo
   expect(request.items).toContainEqual({ partId: 'home-gpu-rtx5070', category: 'GPU', quantity: 1 });
   expect(request.items).toContainEqual({ partId: 'home-case-frame', category: 'CASE', quantity: 1 });
   await expect(page).toHaveURL('/self-quote');
-  await expect(page.getByText('Home RTX 5070 GPU')).toBeVisible();
-  await expect(page.getByText('Home FRAME 4000D Case')).toBeVisible();
+  await expect(page.getByTestId('slot-GPU')).toContainText('장착됨');
+  await expect(page.getByTestId('slot-label-GPU')).not.toContainText('Home RTX 5070 GPU');
+  await expect(page.getByTestId('slot-CASE')).toContainText('장착됨');
+  await expect(page.getByTestId('slot-label-CASE')).not.toContainText('Home FRAME 4000D Case');
 });
 
 test('chatbot uses build-chat API and updates latest home AI recommendations', async ({ page }) => {
@@ -1302,7 +1304,8 @@ test('selects a home AI recommendation through batch API and shows applied cart 
   await expect(selectedBuildPanel.getByText(`${expectedTotal}원`)).toBeVisible();
   await expect(selectedBuildPanel.getByText('GPU 반영됨')).toBeVisible();
   await expect(page.getByText('서버 반영 RTX 5070 서버 GPU').first()).toBeVisible();
-  await expect(page.getByTestId('slot-GPU')).toContainText('서버 반영 RTX 5070 서버 GPU');
+  await expect(page.getByTestId('slot-GPU')).toContainText('장착됨');
+  await expect(page.getByTestId('slot-label-GPU')).not.toContainText('서버 반영 RTX 5070 서버 GPU');
   await expect(page.getByTestId('slot-status-bar')).toContainText(`총액 ${expectedTotal}원`);
 });
 
@@ -1672,7 +1675,8 @@ test('opens self quote from the drawer graph card without replacing the current 
   expect(applyRequests).toHaveLength(0);
   await expect(page).toHaveURL('/self-quote');
   await expect(page.getByTestId('ai-selected-build-panel')).toContainText(latestBuilds[0].title);
-  await expect(page.getByTestId('slot-GPU')).toContainText('기존 장바구니 GPU');
+  await expect(page.getByTestId('slot-GPU')).toContainText('장착됨');
+  await expect(page.getByTestId('slot-label-GPU')).not.toContainText('기존 장바구니 GPU');
 });
 
 test('opens self quote from the drawer graph card when the current cart is empty', async ({ page }) => {

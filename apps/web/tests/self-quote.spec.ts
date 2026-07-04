@@ -199,14 +199,45 @@ test('renders the self quote slot board instead of the graph and legacy list wor
   await expect(page.getByText('PC 카테고리')).toHaveCount(0);
   await expect(page.getByText('셀프 견적 / 전체 부품 목록')).toHaveCount(0);
   await expect(page.getByRole('heading', { name: '견적 장바구니', exact: true })).toHaveCount(0);
-  await expect(board.getByTestId('slot-CPU')).toContainText('+ CPU 선택');
-  await expect(board.getByTestId('slot-MOTHERBOARD')).toContainText('+ 메인보드 선택');
-  await expect(board.getByTestId('slot-RAM')).toContainText('+ RAM 선택');
-  await expect(board.getByTestId('slot-GPU')).toContainText('+ GPU 선택');
-  await expect(board.getByTestId('slot-STORAGE')).toContainText('+ SSD 선택');
-  await expect(board.getByTestId('slot-PSU')).toContainText('+ 파워 선택');
-  await expect(board.getByTestId('slot-CASE')).toContainText('+ 케이스 선택');
-  await expect(board.getByTestId('slot-COOLER')).toContainText('+ 쿨러 선택');
+  await expect(board.getByRole('heading', { name: '부품이 제 모양 그대로 자리에 꽂힙니다' })).toBeVisible();
+  await expect(board.getByTestId('slot-assembly-canvas')).toBeVisible();
+  await expect(board.getByText('조립 레이아웃 · 부품 = 고유 셰이프')).toHaveCount(0);
+  for (const category of ['CPU', 'MOTHERBOARD', 'RAM', 'GPU', 'STORAGE', 'PSU', 'CASE', 'COOLER']) {
+    await expect(board.getByTestId(`slot-${category}`)).toBeVisible();
+    await expect(board.getByTestId(`slot-shape-${category}`)).toBeVisible();
+    await expect(board.getByTestId(`slot-label-${category}`)).toBeVisible();
+    await expect(board.getByTestId(`slot-state-${category}`)).toBeVisible();
+  }
+  await expect(board.getByTestId('slot-case-corner-dot-tl')).toBeVisible();
+  await expect(board.getByTestId('slot-case-corner-dot-tr')).toBeVisible();
+  await expect(board.getByTestId('slot-case-corner-dot-bl')).toBeVisible();
+  await expect(board.getByTestId('slot-case-corner-dot-br')).toBeVisible();
+  await expect(board.getByTestId('slot-case-top-rail')).toHaveCount(0);
+  await expect(board.getByTestId('slot-case-bottom-rail')).toHaveCount(0);
+  await expect(board.getByTestId('slot-case-left-rail')).toHaveCount(0);
+  await expect(board.getByTestId('slot-case-right-rail')).toHaveCount(0);
+  await expect(board.getByTestId('slot-shape-MOTHERBOARD')).toHaveClass(/bg-white/);
+  await expect(board.getByTestId('slot-shape-MOTHERBOARD')).toHaveClass(/border-dashed/);
+  await expect(board.getByTestId('slot-shape-COOLER')).toHaveClass(/outline-dashed/);
+  await expect(board.getByTestId('slot-shape-PSU')).toHaveClass(/outline-dashed/);
+  await expect(board.getByTestId('slot-label-GPU')).toHaveClass(/mt-3/);
+  await expect(board.getByTestId('slot-CPU')).toContainText('선택 중');
+  await expect(board.getByTestId('slot-GPU')).toContainText('GPU 슬롯핏');
+  await expect(board.getByTestId('slot-GPU')).toContainText('선택 대기');
+  await expect(board.getByTestId('slot-GPU')).not.toContainText('+ GPU 선택');
+  await expect(board.getByTestId('slot-candidate-panel')).toContainText('CPU 후보');
+  await page.goto('/self-quote?category=MOTHERBOARD');
+  await expect(board).toBeVisible();
+  await expect(board.getByTestId('slot-shape-MOTHERBOARD')).toHaveClass(/bg-slate-100/);
+  await page.goto('/self-quote?category=CASE');
+  await expect(board).toBeVisible();
+  await expect(board.getByTestId('slot-case-top-rail')).toBeVisible();
+  await expect(board.getByTestId('slot-case-bottom-rail')).toBeVisible();
+  await expect(board.getByTestId('slot-case-left-rail')).toBeVisible();
+  await expect(board.getByTestId('slot-case-right-rail')).toBeVisible();
+  await expect(board.getByTestId('slot-empty-legend')).toBeVisible();
+  await expect(board.getByTestId('slot-empty-legend')).toHaveClass(/bottom-16/);
+  await expect(board.getByTestId('slot-shape-CPU')).toHaveClass(/outline-dashed/);
   await expect(board.getByTestId('slot-status-bar')).toContainText('총액 0원');
   await expect(board.getByTestId('slot-status-bar')).toContainText('장착 0/8');
   await expect(board.getByText('미장착 슬롯 8개가 있습니다.')).toBeVisible();
@@ -369,7 +400,12 @@ test('opens a right candidate panel from a slot and applies a compatible part', 
   await panel.getByRole('button', { name: 'RTX 슬롯 호환 GPU 슬롯에 장착' }).click();
 
   await expect.poll(() => putRequests.length).toBe(1);
-  await expect(page.getByTestId('slot-GPU')).toContainText('RTX 슬롯 호환 GPU');
+  await expect(page.getByTestId('slot-GPU')).toContainText('장착됨');
+  await expect(page.getByTestId('slot-label-GPU')).not.toContainText('RTX 슬롯 호환 GPU');
+  await expect(page.getByTestId('slot-label-GPU')).not.toContainText('880,000원');
+  await expect(panel).toContainText('현재 GPU');
+  await expect(panel).toContainText('RTX 슬롯 호환 GPU');
+  await expect(panel).toContainText('880,000원');
   await expect(page.getByTestId('slot-status-bar')).toContainText('총액 1,300,000원');
 });
 
@@ -446,7 +482,9 @@ test('shows repeatable RAM items in the slot panel and removes an individual ite
   await expect(panel).toContainText('현재 RAM');
   await expect(panel).toContainText('Samsung DDR5 32GB');
   await expect(panel).toContainText('TeamGroup DDR5 32GB');
-  await expect(page.getByTestId('slot-RAM')).toContainText('외 1개');
+  await expect(page.getByTestId('slot-RAM')).toContainText('장착됨');
+  await expect(page.getByTestId('slot-label-RAM')).not.toContainText('Samsung DDR5 32GB');
+  await expect(page.getByTestId('slot-label-RAM')).not.toContainText('218,000원');
   await expect(page.getByTestId('slot-RAM').locator('[data-testid^="slot-mini-RAM"]')).toHaveCount(4);
 
   await panel.getByRole('button', { name: 'Samsung DDR5 32GB 슬롯에서 제거' }).click();
@@ -1651,7 +1689,8 @@ test('self quote chatbot sends current draft and automatically applies a remove 
   });
 
   await page.goto('/self-quote');
-  await expect(page.getByText('RTX 5070 챗봇 테스트')).toBeVisible();
+  await expect(page.getByTestId('slot-GPU')).toContainText('장착됨');
+  await expect(page.getByTestId('slot-label-GPU')).not.toContainText('RTX 5070 챗봇 테스트');
   await page.getByRole('button', { name: 'AI에게 물어보기' }).click();
   const chatbotPanel = page.getByTestId('ai-chatbot-panel');
   await expect(chatbotPanel.getByRole('button', { name: '800만원 PC 추천' })).toBeVisible();
@@ -1667,7 +1706,7 @@ test('self quote chatbot sends current draft and automatically applies a remove 
 
   await expect.poll(() => deleteRequests).toBe(1);
   await expect(page.getByText('견적 장바구니에 적용됨')).toBeVisible();
-  await expect(page.getByTestId('slot-GPU')).toContainText('+ GPU 선택');
+  await expect(page.getByTestId('slot-GPU')).toContainText('선택 대기');
   await expect(page.getByTestId('slot-status-bar')).toContainText('장착 0/8');
 });
 
@@ -1907,7 +1946,8 @@ test('shows selected AI build separately from the manual quote draft and marks d
   await expect(aiPanel.getByText('최초 AI 조합: 1,310,000원')).toBeVisible();
   await expect(aiPanel.getByText('담김', { exact: true })).toBeVisible();
   await expect(aiPanel.getByText('미반영', { exact: true })).toBeVisible();
-  await expect(page.getByTestId('slot-GPU')).toContainText('RTX 4070 SUPER 테스트');
+  await expect(page.getByTestId('slot-GPU')).toContainText('장착됨');
+  await expect(page.getByTestId('slot-label-GPU')).not.toContainText('RTX 4070 SUPER 테스트');
   await expect(page.getByTestId('slot-status-bar')).toContainText('총액 890,000원');
 });
 
