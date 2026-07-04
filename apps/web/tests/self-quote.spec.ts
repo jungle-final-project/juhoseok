@@ -220,7 +220,20 @@ test('renders the self quote slot board instead of the graph and legacy list wor
   await expect(board.getByTestId('slot-shape-MOTHERBOARD')).toHaveClass(/border-dashed/);
   await expect(board.getByTestId('slot-shape-COOLER')).toHaveClass(/outline-dashed/);
   await expect(board.getByTestId('slot-shape-PSU')).toHaveClass(/outline-dashed/);
+  await expect(board.getByTestId('slot-RAM').locator('[data-testid^="slot-ram-stick-"]')).toHaveCount(4);
+  await expect(board.getByTestId('slot-RAM').locator('[data-testid^="slot-ram-empty-stick-"]')).toHaveCount(4);
+  await expect(board.getByTestId('slot-storage-m2')).toBeVisible();
+  await expect(board.getByTestId('slot-mainboard-pcie-bar')).toBeVisible();
   await expect(board.getByTestId('slot-label-GPU')).toHaveClass(/mt-3/);
+  const canvasBox = await board.getByTestId('slot-assembly-canvas').boundingBox();
+  const motherboardBox = await board.getByTestId('slot-MOTHERBOARD').boundingBox();
+  const storageBox = await board.getByTestId('slot-STORAGE').boundingBox();
+  expect(canvasBox).not.toBeNull();
+  expect(motherboardBox).not.toBeNull();
+  expect(storageBox).not.toBeNull();
+  expect(motherboardBox!.width / canvasBox!.width).toBeGreaterThan(0.8);
+  expect(storageBox!.y).toBeGreaterThan(motherboardBox!.y);
+  expect(storageBox!.y + storageBox!.height).toBeLessThan(motherboardBox!.y + motherboardBox!.height);
   await expect(board.getByTestId('slot-CPU')).toContainText('선택 중');
   await expect(board.getByTestId('slot-GPU')).toContainText('GPU 슬롯핏');
   await expect(board.getByTestId('slot-GPU')).toContainText('선택 대기');
@@ -409,7 +422,7 @@ test('opens a right candidate panel from a slot and applies a compatible part', 
   await expect(page.getByTestId('slot-status-bar')).toContainText('총액 1,300,000원');
 });
 
-test('shows repeatable RAM items in the slot panel and removes an individual item', async ({ page }) => {
+test('shows repeatable RAM items in the slot panel, adds to empty DDR5 slots, and removes an individual item', async ({ page }) => {
   let draft = {
     id: 'draft-slot-ram',
     status: 'ACTIVE',
@@ -425,25 +438,14 @@ test('shows repeatable RAM items in the slot panel and removes an individual ite
         unitPriceAtAdd: 120000,
         currentPrice: 120000,
         lineTotal: 120000,
-        attributes: { moduleCount: 2 }
-      },
-      {
-        id: 'draft-ram-b',
-        partId: 'part-ram-b',
-        category: 'RAM',
-        name: 'TeamGroup DDR5 32GB',
-        manufacturer: 'TeamGroup',
-        quantity: 1,
-        unitPriceAtAdd: 98000,
-        currentPrice: 98000,
-        lineTotal: 98000,
-        attributes: { moduleCount: 2 }
+        attributes: { moduleCount: 1 }
       }
     ],
-    totalPrice: 218000,
-    itemCount: 2
+    totalPrice: 120000,
+    itemCount: 1
   };
   let deleteCount = 0;
+  let addCount = 0;
 
   await page.addInitScript(() => {
     localStorage.setItem('buildgraph.token', 'jwt-user-token');
@@ -451,12 +453,35 @@ test('shows repeatable RAM items in the slot panel and removes an individual ite
 
   await page.route('**/api/quote-drafts/current**', async (route) => {
     const url = new URL(route.request().url());
+    if (route.request().method() === 'PUT' && url.pathname.endsWith('/items/part-ram-c')) {
+      addCount += 1;
+      draft = {
+        ...draft,
+        items: [
+          ...draft.items,
+          {
+            id: 'draft-ram-c',
+            partId: 'part-ram-c',
+            category: 'RAM',
+            name: 'Corsair DDR5 32GB',
+            manufacturer: 'Corsair',
+            quantity: 1,
+            unitPriceAtAdd: 110000,
+            currentPrice: 110000,
+            lineTotal: 110000,
+            attributes: { moduleCount: 1 }
+          }
+        ],
+        totalPrice: 230000,
+        itemCount: 2
+      };
+    }
     if (route.request().method() === 'DELETE' && url.pathname.endsWith('/items/part-ram-a')) {
       deleteCount += 1;
       draft = {
         ...draft,
         items: draft.items.filter((item) => item.partId !== 'part-ram-a'),
-        totalPrice: 98000,
+        totalPrice: 110000,
         itemCount: 1
       };
     }
@@ -471,7 +496,28 @@ test('shows repeatable RAM items in the slot panel and removes an individual ite
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ items: [], page: 0, size: 20, total: 0 })
+      body: JSON.stringify({
+        items: [
+          {
+            id: 'part-ram-c',
+            category: 'RAM',
+            name: 'Corsair DDR5 32GB',
+            manufacturer: 'Corsair',
+            price: 110000,
+            status: 'ACTIVE',
+            attributes: { moduleCount: 1 },
+            compatibility: {
+              status: 'PASS',
+              statusLabel: '호환됨',
+              summary: '빈 DDR5 슬롯에 추가할 수 있습니다.',
+              checkedTools: ['compatibility']
+            }
+          }
+        ],
+        page: 0,
+        size: 20,
+        total: 1
+      })
     });
   });
 
@@ -481,17 +527,25 @@ test('shows repeatable RAM items in the slot panel and removes an individual ite
   const panel = page.getByTestId('slot-candidate-panel');
   await expect(panel).toContainText('현재 RAM');
   await expect(panel).toContainText('Samsung DDR5 32GB');
-  await expect(panel).toContainText('TeamGroup DDR5 32GB');
+  await expect(panel).toContainText('빈 DDR5 슬롯에 추가');
+  await expect(panel).toContainText('Corsair DDR5 32GB');
   await expect(page.getByTestId('slot-RAM')).toContainText('장착됨');
   await expect(page.getByTestId('slot-label-RAM')).not.toContainText('Samsung DDR5 32GB');
-  await expect(page.getByTestId('slot-label-RAM')).not.toContainText('218,000원');
+  await expect(page.getByTestId('slot-label-RAM')).not.toContainText('120,000원');
   await expect(page.getByTestId('slot-RAM').locator('[data-testid^="slot-mini-RAM"]')).toHaveCount(4);
+  await expect(page.getByTestId('slot-RAM').locator('[data-testid^="slot-ram-stick-"]')).toHaveCount(4);
+
+  await panel.getByRole('button', { name: 'Corsair DDR5 32GB 슬롯에 장착' }).click();
+
+  await expect.poll(() => addCount).toBe(1);
+  await expect(panel).toContainText('Corsair DDR5 32GB');
+  await expect(page.getByTestId('slot-status-bar')).toContainText('총액 230,000원');
 
   await panel.getByRole('button', { name: 'Samsung DDR5 32GB 슬롯에서 제거' }).click();
 
   await expect.poll(() => deleteCount).toBe(1);
   await expect(panel).not.toContainText('Samsung DDR5 32GB');
-  await expect(page.getByTestId('slot-status-bar')).toContainText('총액 98,000원');
+  await expect(page.getByTestId('slot-status-bar')).toContainText('총액 110,000원');
 });
 
 test('uses a mobile slot list and bottom sheet candidate panel without horizontal overflow', async ({ page }) => {

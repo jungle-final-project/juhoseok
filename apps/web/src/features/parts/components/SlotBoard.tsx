@@ -11,15 +11,19 @@ import type { PartRow, PartSearchParams, QuoteDraft, QuoteDraftItem } from '../t
 const SLOT_CATEGORIES: PartCategory[] = ['CPU', 'MOTHERBOARD', 'RAM', 'GPU', 'STORAGE', 'PSU', 'CASE', 'COOLER'];
 const SLOT_PAGE_SIZE = 20;
 const REPEATABLE_CATEGORIES = new Set<PartCategory>(['RAM', 'STORAGE']);
+const VISUAL_SLOT_CAPACITY: Partial<Record<PartCategory, number>> = {
+  RAM: 4,
+  STORAGE: 2
+};
 
 const slotLayout: Record<PartCategory, { left: string; top: string; width: string; height: string }> = {
   CASE: { left: '1.5%', top: '1.5%', width: '97%', height: '97%' },
   COOLER: { left: '4%', top: '4%', width: '58%', height: '13%' },
-  MOTHERBOARD: { left: '8%', top: '22%', width: '70%', height: '52%' },
-  CPU: { left: '16%', top: '34%', width: '18%', height: '18%' },
-  RAM: { left: '43%', top: '31%', width: '16%', height: '31%' },
-  GPU: { left: '9%', top: '58%', width: '64%', height: '13%' },
-  STORAGE: { left: '10%', top: '75%', width: '31%', height: '9%' },
+  MOTHERBOARD: { left: '7%', top: '22%', width: '86%', height: '58%' },
+  CPU: { left: '14%', top: '32%', width: '17%', height: '17%' },
+  RAM: { left: '39%', top: '30%', width: '17%', height: '29%' },
+  GPU: { left: '8%', top: '64%', width: '82%', height: '13%' },
+  STORAGE: { left: '12%', top: '52%', width: '30%', height: '9%' },
   PSU: { left: '4%', top: '86%', width: '38%', height: '11%' }
 };
 
@@ -142,7 +146,7 @@ export function SlotBoard({
           ) : (
             <div
               data-testid="slot-assembly-canvas"
-              className="relative grid gap-3 rounded-xl border border-slate-200 bg-white p-3 shadow-inner lg:mx-auto lg:aspect-[760/720] lg:min-h-[660px] lg:max-w-[920px] lg:grid-none lg:overflow-hidden lg:bg-[#edf4ff]"
+              className="relative grid gap-3 rounded-xl border border-slate-200 bg-white p-3 shadow-inner lg:mx-auto lg:aspect-[640/690] lg:min-h-[620px] lg:max-w-[640px] lg:grid-none lg:overflow-hidden lg:bg-[#edf4ff]"
               aria-label="셀프 견적 조립 슬롯"
             >
               <div className="pointer-events-none hidden lg:block">
@@ -352,7 +356,11 @@ function DesktopPartShape({
         <div
           data-testid="slot-shape-COOLER"
           className={`flex h-full w-full items-center rounded-lg bg-slate-950 px-4 text-white shadow-sm transition ${
-            selected ? 'ring-4 ring-blue-200' : 'outline outline-2 outline-offset-2 outline-dashed outline-blue-300/80 group-hover:ring-2 group-hover:ring-blue-100'
+            selected
+              ? 'ring-4 ring-blue-200'
+              : hasItems
+                ? 'group-hover:ring-2 group-hover:ring-blue-100'
+                : 'outline outline-2 outline-offset-2 outline-dashed outline-blue-300/80 group-hover:ring-2 group-hover:ring-blue-100'
           }`}
         >
           <div className="flex h-[74%] w-[46%] items-center justify-around rounded-md bg-blue-50 px-2">
@@ -380,20 +388,18 @@ function DesktopPartShape({
         <div
           data-testid="slot-shape-MOTHERBOARD"
           className={`relative h-full w-full overflow-hidden rounded-xl border transition ${
-            selected ? 'border-brand-blue ring-4 ring-blue-100' : 'border-dashed border-blue-300 group-hover:border-brand-blue'
+            selected
+              ? 'border-brand-blue ring-4 ring-blue-100'
+              : hasItems
+                ? 'border-slate-200 group-hover:border-blue-200'
+                : 'border-dashed border-blue-300 group-hover:border-brand-blue'
           } ${selected ? 'bg-slate-100/90' : 'bg-white'}`}
         >
           <div className="absolute inset-0 bg-[linear-gradient(90deg,rgba(100,116,139,0.18)_1px,transparent_1px),linear-gradient(0deg,rgba(100,116,139,0.18)_1px,transparent_1px)] bg-[size:32px_32px]" />
           <div className="absolute inset-0 bg-white/20" />
-          <div className="absolute left-5 top-5 h-28 w-28 rounded-lg border-2 border-dotted border-slate-400/70 bg-slate-900 shadow-inner" />
-          <div className="absolute left-[41%] top-8 h-[72%] w-10 rounded-md border border-slate-300 bg-slate-100">
-            {Array.from({ length: 5 }).map((_, index) => (
-              <span key={index} className="mx-auto mt-3 block h-9 w-5 rounded bg-slate-400/60" />
-            ))}
-          </div>
-          <div className="absolute bottom-6 left-6 h-8 w-48 rounded-md bg-slate-800 shadow-sm">
-            <span className="absolute right-0 top-0 h-full w-4 rounded-r-md bg-orange-400" />
-          </div>
+          <div className="absolute left-6 top-4 h-5 w-40 rounded bg-[repeating-linear-gradient(90deg,rgba(148,163,184,0.75)_0_4px,transparent_4px_8px)]" />
+          <div className="absolute bottom-[25%] left-4 right-4 h-2 rounded-full bg-brand-blue" />
+          <div className="absolute bottom-[27%] right-4 text-[10px] font-black text-brand-blue">PCIe 5.0 x16</div>
           <div className="absolute right-24 top-24 grid h-16 w-16 place-items-center rounded-md bg-slate-300/80 text-[11px] font-black text-slate-600 [background-image:repeating-linear-gradient(45deg,rgba(71,85,105,0.35)_0_6px,transparent_6px_12px)]">
             X870
           </div>
@@ -416,10 +422,14 @@ function DesktopPartShape({
         <div
           data-testid="slot-shape-CPU"
           className={`relative grid h-20 w-20 place-items-center rounded-lg bg-slate-900 text-white shadow-sm transition ${
-            selected ? 'ring-4 ring-blue-200' : 'outline outline-2 outline-offset-[6px] outline-dashed outline-blue-300/80 group-hover:ring-2 group-hover:ring-blue-100'
+            selected
+              ? 'ring-4 ring-blue-200'
+              : hasItems
+                ? 'group-hover:ring-2 group-hover:ring-blue-100'
+                : 'outline outline-2 outline-offset-[6px] outline-dashed outline-blue-300/80 group-hover:ring-2 group-hover:ring-blue-100'
           }`}
         >
-          <div className={`absolute inset-[-6px] rounded-xl border-2 border-dotted ${selected ? 'border-slate-400/70' : 'border-blue-300/70'}`} />
+          <div className={`absolute inset-[-6px] rounded-xl border-2 border-dotted ${selected ? 'border-slate-400/70' : hasItems ? 'border-slate-300/70' : 'border-blue-300/70'}`} />
           <div className="text-center text-[11px] font-black leading-4">
             <span className="block">{hasItems ? 'CPU' : 'CPU'}</span>
             <span className="block text-[9px] text-slate-300">AM5</span>
@@ -432,24 +442,48 @@ function DesktopPartShape({
           stateLabel={stateLabel}
           hasItems={hasItems}
           selected={selected}
-          className="mt-3 w-[160px]"
+          className="mt-3 w-fit"
         />
       </div>
     );
   }
 
   if (category === 'RAM') {
+    const filledSlots = miniSlotFillCount(category, group);
     return (
       <div className="hidden h-full w-full lg:flex lg:flex-col lg:items-center lg:justify-center">
         <div
           data-testid="slot-shape-RAM"
-          className={`relative flex h-[74%] w-14 gap-1 rounded-md border-2 bg-white p-1 transition ${
-            selected ? 'border-brand-blue ring-4 ring-blue-100' : hasItems ? 'border-blue-400 group-hover:border-brand-blue' : 'border-dashed border-blue-300 group-hover:border-brand-blue'
+          className={`relative flex h-[82%] w-36 justify-center gap-2 transition ${
+            selected ? 'ring-4 ring-blue-100' : 'group-hover:ring-2 group-hover:ring-blue-100'
           }`}
         >
-          {Array.from({ length: 4 }).map((_, index) => (
-            <span key={index} className={`h-full flex-1 rounded-sm ${index < miniSlotFillCount(category, group) ? 'bg-blue-400' : 'bg-blue-100'}`} />
-          ))}
+          {Array.from({ length: 4 }).map((_, index) => {
+            const filled = index < filledSlots;
+            return (
+              <span
+                key={index}
+                data-testid={`slot-ram-${filled ? 'filled' : 'empty'}-stick-${index}`}
+                className={`relative h-full w-7 rounded-md shadow-sm ${
+                  filled
+                    ? 'border border-slate-900 bg-slate-950'
+                    : 'border border-dashed border-slate-300 bg-white/70'
+                }`}
+              >
+                <span data-testid={`slot-ram-stick-${index}`} className="absolute inset-0 rounded-md" />
+                {filled ? (
+                  <>
+                    {Array.from({ length: 5 }).map((_, moduleIndex) => (
+                      <span key={moduleIndex} className="mx-auto mt-3 block h-8 w-4 rounded-sm bg-slate-700" />
+                    ))}
+                    <span className="absolute bottom-0 left-0 h-2 w-full rounded-b-md bg-orange-400" />
+                  </>
+                ) : index === filledSlots ? (
+                  <span className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rotate-90 whitespace-nowrap text-[9px] font-black text-slate-400">DDR5 슬롯</span>
+                ) : null}
+              </span>
+            );
+          })}
         </div>
         <SlotShapeLabel
           category={category}
@@ -457,7 +491,7 @@ function DesktopPartShape({
           stateLabel={stateLabel}
           hasItems={hasItems}
           selected={selected}
-          className="mt-3 w-[180px]"
+          className="mt-3 w-fit"
         >
           <MiniSlots category={category} filledCount={miniSlotFillCount(category, group)} />
         </SlotShapeLabel>
@@ -474,7 +508,7 @@ function DesktopPartShape({
             selected ? 'border-brand-blue bg-blue-50 ring-4 ring-blue-100' : hasItems ? 'border-blue-500 bg-white group-hover:border-brand-blue' : 'border-dashed border-brand-blue bg-blue-50/40 group-hover:bg-blue-50'
           }`}
         >
-          <span className="absolute left-0 top-[-10px] h-2 w-full rounded-full bg-brand-blue" />
+          <span data-testid="slot-mainboard-pcie-bar" className="absolute left-0 top-[-10px] h-2 w-full rounded-full bg-brand-blue" />
           <div className="flex items-center gap-3">
             <span className="h-11 w-11 rounded-full border-2 border-blue-300 bg-white/80" />
             <span className="h-11 w-11 rounded-full border-2 border-blue-300 bg-white/80" />
@@ -490,7 +524,7 @@ function DesktopPartShape({
           stateLabel={stateLabel}
           hasItems={hasItems}
           selected={selected}
-          className="mt-3 w-[300px]"
+          className="mt-3 w-fit"
         />
       </div>
     );
@@ -501,10 +535,11 @@ function DesktopPartShape({
       <div className="hidden h-full w-full lg:flex lg:flex-col lg:justify-center">
         <div
           data-testid="slot-shape-STORAGE"
-          className={`relative block min-h-8 w-40 rounded-md border border-slate-700 bg-slate-800 transition ${
+          className={`relative block min-h-7 w-44 rounded-md border border-slate-700 bg-slate-800 transition ${
             selected ? 'ring-4 ring-blue-200' : 'group-hover:ring-2 group-hover:ring-blue-100'
           }`}
         >
+          <span data-testid="slot-storage-m2" className="absolute inset-0 rounded-md" />
           <span className="absolute left-4 top-2 h-4 w-12 rounded bg-slate-600" />
           <span className="absolute left-20 top-2 h-4 w-10 rounded bg-slate-600" />
           <span className="absolute right-0 top-0 h-full w-4 rounded-r-md bg-orange-400" />
@@ -515,7 +550,7 @@ function DesktopPartShape({
           stateLabel={stateLabel}
           hasItems={hasItems}
           selected={selected}
-          className="mt-3 w-[220px]"
+          className="mt-3 w-fit"
         >
           <MiniSlots category={category} filledCount={miniSlotFillCount(category, group)} />
         </SlotShapeLabel>
@@ -528,7 +563,11 @@ function DesktopPartShape({
       <div
         data-testid="slot-shape-PSU"
         className={`flex h-full w-full items-center rounded-lg bg-slate-950 px-5 text-white shadow-sm transition ${
-          selected ? 'ring-4 ring-blue-200' : 'outline outline-2 outline-offset-2 outline-dashed outline-blue-300/80 group-hover:ring-2 group-hover:ring-blue-100'
+          selected
+            ? 'ring-4 ring-blue-200'
+            : hasItems
+              ? 'group-hover:ring-2 group-hover:ring-blue-100'
+              : 'outline outline-2 outline-offset-2 outline-dashed outline-blue-300/80 group-hover:ring-2 group-hover:ring-blue-100'
         }`}
       >
         <span className="grid h-16 w-16 place-items-center rounded-full border-4 border-slate-600">
@@ -544,7 +583,7 @@ function DesktopPartShape({
         stateLabel={stateLabel}
         hasItems={hasItems}
         selected={selected}
-        className="mt-3 w-[260px]"
+        className="mt-3 w-fit"
       />
     </div>
   );
@@ -570,17 +609,14 @@ function SlotShapeLabel({
   return (
     <div
       data-testid={`slot-label-${category}`}
-      className={`rounded-md border bg-white/95 px-2.5 py-1 text-left shadow-sm transition ${
+      className={`inline-flex items-center gap-2 rounded-full border bg-white/95 px-2.5 py-1 text-left shadow-sm transition ${
         selected ? 'border-brand-blue ring-2 ring-blue-100' : 'border-blue-100 group-hover:border-blue-300'
       } ${className}`}
     >
-      <div className="flex items-start justify-between gap-2">
-        <span className="shrink-0 text-[10px] font-black text-brand-blue">{label}</span>
-        <span data-testid={`slot-state-${category}`} className={`shrink-0 rounded px-1.5 py-0.5 text-[9px] font-black ${slotStateClass(hasItems, selected)}`}>
-          {stateLabel}
-        </span>
-      </div>
-      <div className="mt-0.5 text-[10px] font-bold text-slate-500">{hasItems ? '장착 완료' : '선택 대기'}</div>
+      <span className="shrink-0 text-[10px] font-black text-brand-blue">{label}</span>
+      <span data-testid={`slot-state-${category}`} className={`shrink-0 rounded px-1.5 py-0.5 text-[9px] font-black ${slotStateClass(hasItems, selected)}`}>
+        {stateLabel}
+      </span>
       {children}
     </div>
   );
@@ -608,6 +644,9 @@ function SlotCandidatePanel({
   const [items, setItems] = useState<PartRow[]>([]);
   const [replaceTargetId, setReplaceTargetId] = useState<string | null>(null);
   const isRepeatable = REPEATABLE_CATEGORIES.has(category);
+  const repeatableFillCount = miniSlotFillCount(category, group);
+  const repeatableCapacity = VISUAL_SLOT_CAPACITY[category] ?? 0;
+  const canAddRepeatableSlot = isRepeatable && repeatableCapacity > 0 && repeatableFillCount < repeatableCapacity;
 
   useEffect(() => {
     setPage(0);
@@ -616,10 +655,14 @@ function SlotCandidatePanel({
   }, [category, sort]);
 
   useEffect(() => {
+    if (canAddRepeatableSlot) {
+      setReplaceTargetId(null);
+      return;
+    }
     if (!replaceTargetId && group.items.length > 0) {
       setReplaceTargetId(group.items[0]?.partId ?? null);
     }
-  }, [group.items, replaceTargetId]);
+  }, [canAddRepeatableSlot, group.items, replaceTargetId]);
 
   const { data, isFetching, isError } = useQuery({
     queryKey: ['slot-candidates', category, sort, page],
@@ -722,6 +765,23 @@ function SlotCandidatePanel({
         <div className="border-b border-commerce-line px-4 py-3">
           <div className="mb-2 text-xs font-black text-commerce-ink">현재 {label}</div>
           <div className="space-y-2">
+            {canAddRepeatableSlot ? (
+              <label className="flex items-start gap-2 rounded-md border border-blue-100 bg-blue-50 p-2 text-xs">
+                <input
+                  type="radio"
+                  name={`${category}-replace-target`}
+                  checked={replaceTargetId === null}
+                  onChange={() => setReplaceTargetId(null)}
+                  className="mt-1"
+                />
+                <span className="min-w-0 flex-1">
+                  <span className="block font-black text-brand-blue">빈 {label} 슬롯에 추가</span>
+                  <span className="mt-1 block font-bold text-slate-500">
+                    {category === 'RAM' ? `DDR5 슬롯 ${repeatableFillCount}/${repeatableCapacity} 사용 중` : `슬롯 ${repeatableFillCount}/${repeatableCapacity} 사용 중`}
+                  </span>
+                </span>
+              </label>
+            ) : null}
             {group.items.map((item) => (
               <div key={item.partId} className="rounded-md border border-commerce-line bg-white p-2 text-xs">
                 <label className="flex items-start gap-2">
