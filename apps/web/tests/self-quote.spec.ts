@@ -149,9 +149,372 @@ test.beforeEach(async ({ page }) => {
       body: JSON.stringify(buildGraphResponse(body.focus?.mode ?? 'ISSUE_PATH'))
     });
   });
+  await page.route('**/api/auth/me', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        id: 'user-test',
+        email: 'user@example.com',
+        name: 'Demo User',
+        role: 'USER'
+      })
+    });
+  });
 });
 
-test('filters internal assets by sidebar category on self quote page', async ({ page }) => {
+test('renders the self quote slot board instead of the graph and legacy list workspace', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('buildgraph.token', 'jwt-user-token');
+  });
+
+  await page.route('**/api/quote-drafts/current**', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        id: 'draft-slot-empty',
+        status: 'ACTIVE',
+        name: '셀프 견적',
+        items: [],
+        totalPrice: 0,
+        itemCount: 0
+      })
+    });
+  });
+
+  await page.route('**/api/parts**', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ items: [], page: 0, size: 20, total: 0 })
+    });
+  });
+
+  await page.goto('/self-quote');
+
+  const board = page.getByTestId('self-quote-slot-board');
+  await expect(board).toBeVisible();
+  await expect(page.getByTestId('build-dependency-graph')).toHaveCount(0);
+  await expect(page.getByText('PC 카테고리')).toHaveCount(0);
+  await expect(page.getByText('셀프 견적 / 전체 부품 목록')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: '견적 장바구니', exact: true })).toHaveCount(0);
+  await expect(board.getByTestId('slot-CPU')).toContainText('+ CPU 선택');
+  await expect(board.getByTestId('slot-MOTHERBOARD')).toContainText('+ 메인보드 선택');
+  await expect(board.getByTestId('slot-RAM')).toContainText('+ RAM 선택');
+  await expect(board.getByTestId('slot-GPU')).toContainText('+ GPU 선택');
+  await expect(board.getByTestId('slot-STORAGE')).toContainText('+ SSD 선택');
+  await expect(board.getByTestId('slot-PSU')).toContainText('+ 파워 선택');
+  await expect(board.getByTestId('slot-CASE')).toContainText('+ 케이스 선택');
+  await expect(board.getByTestId('slot-COOLER')).toContainText('+ 쿨러 선택');
+  await expect(board.getByTestId('slot-status-bar')).toContainText('총액 0원');
+  await expect(board.getByTestId('slot-status-bar')).toContainText('장착 0/8');
+  await expect(board.getByText('미장착 슬롯 8개가 있습니다.')).toBeVisible();
+});
+
+test('opens a right candidate panel from a slot and applies a compatible part', async ({ page }) => {
+  const partRequests: Array<{ category: string | null; page: string | null; sort: string | null; compatibilitySource: string | null }> = [];
+  const putRequests: unknown[] = [];
+  let draft = {
+    id: 'draft-slot-gpu',
+    status: 'ACTIVE',
+    name: '셀프 견적',
+    items: [
+      {
+        id: 'draft-slot-cpu',
+        partId: 'part-slot-cpu',
+        category: 'CPU',
+        name: 'Ryzen 슬롯 CPU',
+        manufacturer: 'AMD',
+        quantity: 1,
+        unitPriceAtAdd: 420000,
+        currentPrice: 420000,
+        lineTotal: 420000,
+        attributes: {}
+      }
+    ],
+    totalPrice: 420000,
+    itemCount: 1
+  };
+
+  await page.addInitScript(() => {
+    localStorage.setItem('buildgraph.token', 'jwt-user-token');
+  });
+
+  await page.route('**/api/quote-drafts/current**', async (route) => {
+    const url = new URL(route.request().url());
+    if (route.request().method() === 'PUT' && url.pathname.endsWith('/items/part-slot-gpu-pass')) {
+      putRequests.push(JSON.parse(route.request().postData() ?? '{}'));
+      draft = {
+        ...draft,
+        items: [
+          ...draft.items,
+          {
+            id: 'draft-slot-gpu-pass',
+            partId: 'part-slot-gpu-pass',
+            category: 'GPU',
+            name: 'RTX 슬롯 호환 GPU',
+            manufacturer: 'NVIDIA',
+            quantity: 1,
+            unitPriceAtAdd: 880000,
+            currentPrice: 880000,
+            lineTotal: 880000,
+            attributes: {}
+          }
+        ],
+        totalPrice: 1300000,
+        itemCount: 2
+      };
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(draft)
+    });
+  });
+
+  await page.route('**/api/parts**', async (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname.includes('/price-history')) {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ items: [], summary: { sampleCount: 0 } })
+      });
+      return;
+    }
+
+    partRequests.push({
+      category: url.searchParams.get('category'),
+      page: url.searchParams.get('page'),
+      sort: url.searchParams.get('sort'),
+      compatibilitySource: url.searchParams.get('compatibilitySource')
+    });
+
+    const items = url.searchParams.get('category') === 'GPU'
+      ? [
+          {
+            id: 'part-slot-gpu-pass',
+            category: 'GPU',
+            name: 'RTX 슬롯 호환 GPU',
+            manufacturer: 'NVIDIA',
+            price: 880000,
+            status: 'ACTIVE',
+            attributes: { shortSpec: 'QHD GPU' },
+            externalOffer: { imageUrl: 'https://example.test/pass-gpu.png', supplierName: '호환몰' },
+            compatibility: {
+              status: 'PASS',
+              statusLabel: '호환됨',
+              summary: '현재 조합 기준 호환 가능합니다.',
+              checkedTools: ['power', 'size']
+            }
+          },
+          {
+            id: 'part-slot-gpu-warn',
+            category: 'GPU',
+            name: 'RTX 슬롯 간섭 주의 GPU',
+            manufacturer: 'NVIDIA',
+            price: 760000,
+            status: 'ACTIVE',
+            attributes: { shortSpec: '주의 GPU' },
+            compatibility: {
+              status: 'WARN',
+              statusLabel: '간섭 주의',
+              summary: '케이스 장착 여유가 낮습니다.',
+              checkedTools: ['size']
+            }
+          },
+          {
+            id: 'part-slot-gpu-fail',
+            category: 'GPU',
+            name: 'RTX 슬롯 안 맞는 GPU',
+            manufacturer: 'NVIDIA',
+            price: 640000,
+            status: 'ACTIVE',
+            compatibility: {
+              status: 'FAIL',
+              statusLabel: '안 맞음',
+              summary: '현재 케이스에 장착할 수 없습니다.',
+              checkedTools: ['size']
+            }
+          }
+        ]
+      : [];
+
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ items, page: Number(url.searchParams.get('page') ?? 0), size: 20, total: items.length })
+    });
+  });
+
+  await page.goto('/self-quote');
+  await page.getByTestId('slot-GPU').click();
+
+  const panel = page.getByTestId('slot-candidate-panel');
+  await expect(panel).toBeVisible();
+  await expect(panel).toContainText('GPU 후보');
+  await expect(panel.getByRole('combobox', { name: '후보 정렬' })).toHaveValue('price_asc');
+  await expect(panel.getByText('RTX 슬롯 호환 GPU')).toBeVisible();
+  await expect(panel.getByText('RTX 슬롯 간섭 주의 GPU')).toBeVisible();
+  await expect(panel.getByText('RTX 슬롯 안 맞는 GPU')).toHaveCount(0);
+  await expect(panel.getByText('안 맞는 후보는 숨겼습니다.')).toBeVisible();
+  expect(partRequests).toContainEqual({
+    category: 'GPU',
+    page: '0',
+    sort: 'price_asc',
+    compatibilitySource: 'QUOTE_DRAFT_CURRENT'
+  });
+
+  await panel.getByRole('button', { name: 'RTX 슬롯 호환 GPU 슬롯에 장착' }).click();
+
+  await expect.poll(() => putRequests.length).toBe(1);
+  await expect(page.getByTestId('slot-GPU')).toContainText('RTX 슬롯 호환 GPU');
+  await expect(page.getByTestId('slot-status-bar')).toContainText('총액 1,300,000원');
+});
+
+test('shows repeatable RAM items in the slot panel and removes an individual item', async ({ page }) => {
+  let draft = {
+    id: 'draft-slot-ram',
+    status: 'ACTIVE',
+    name: '셀프 견적',
+    items: [
+      {
+        id: 'draft-ram-a',
+        partId: 'part-ram-a',
+        category: 'RAM',
+        name: 'Samsung DDR5 32GB',
+        manufacturer: 'Samsung',
+        quantity: 1,
+        unitPriceAtAdd: 120000,
+        currentPrice: 120000,
+        lineTotal: 120000,
+        attributes: { moduleCount: 2 }
+      },
+      {
+        id: 'draft-ram-b',
+        partId: 'part-ram-b',
+        category: 'RAM',
+        name: 'TeamGroup DDR5 32GB',
+        manufacturer: 'TeamGroup',
+        quantity: 1,
+        unitPriceAtAdd: 98000,
+        currentPrice: 98000,
+        lineTotal: 98000,
+        attributes: { moduleCount: 2 }
+      }
+    ],
+    totalPrice: 218000,
+    itemCount: 2
+  };
+  let deleteCount = 0;
+
+  await page.addInitScript(() => {
+    localStorage.setItem('buildgraph.token', 'jwt-user-token');
+  });
+
+  await page.route('**/api/quote-drafts/current**', async (route) => {
+    const url = new URL(route.request().url());
+    if (route.request().method() === 'DELETE' && url.pathname.endsWith('/items/part-ram-a')) {
+      deleteCount += 1;
+      draft = {
+        ...draft,
+        items: draft.items.filter((item) => item.partId !== 'part-ram-a'),
+        totalPrice: 98000,
+        itemCount: 1
+      };
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(draft)
+    });
+  });
+
+  await page.route('**/api/parts**', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ items: [], page: 0, size: 20, total: 0 })
+    });
+  });
+
+  await page.goto('/self-quote');
+  await page.getByTestId('slot-RAM').click();
+
+  const panel = page.getByTestId('slot-candidate-panel');
+  await expect(panel).toContainText('현재 RAM');
+  await expect(panel).toContainText('Samsung DDR5 32GB');
+  await expect(panel).toContainText('TeamGroup DDR5 32GB');
+  await expect(page.getByTestId('slot-RAM')).toContainText('외 1개');
+  await expect(page.getByTestId('slot-RAM').locator('[data-testid^="slot-mini-RAM"]')).toHaveCount(4);
+
+  await panel.getByRole('button', { name: 'Samsung DDR5 32GB 슬롯에서 제거' }).click();
+
+  await expect.poll(() => deleteCount).toBe(1);
+  await expect(panel).not.toContainText('Samsung DDR5 32GB');
+  await expect(page.getByTestId('slot-status-bar')).toContainText('총액 98,000원');
+});
+
+test('uses a mobile slot list and bottom sheet candidate panel without horizontal overflow', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => {
+    localStorage.setItem('buildgraph.token', 'jwt-user-token');
+  });
+
+  await page.route('**/api/quote-drafts/current**', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        id: 'draft-slot-mobile',
+        status: 'ACTIVE',
+        name: '셀프 견적',
+        items: [],
+        totalPrice: 0,
+        itemCount: 0
+      })
+    });
+  });
+
+  await page.route('**/api/parts**', async (route) => {
+    const url = new URL(route.request().url());
+    const items = url.searchParams.get('category') === 'COOLER'
+      ? [
+          {
+            id: 'part-mobile-cooler',
+            category: 'COOLER',
+            name: '모바일 쿨러 후보',
+            manufacturer: 'Cooler Master',
+            price: 99000,
+            status: 'ACTIVE',
+            compatibility: {
+              status: 'PASS',
+              statusLabel: '호환됨',
+              summary: '현재 조합 기준 호환 가능합니다.',
+              checkedTools: ['compatibility']
+            }
+          }
+        ]
+      : [];
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ items, page: 0, size: 20, total: items.length })
+    });
+  });
+
+  await page.goto('/self-quote');
+  await page.getByTestId('slot-COOLER').click();
+
+  await expect(page.getByTestId('slot-candidate-panel')).toBeVisible();
+  await expect(page.getByTestId('slot-candidate-panel')).toContainText('쿨러 후보');
+  await expect(page.getByText('모바일 쿨러 후보')).toBeVisible();
+  const hasBodyOverflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
+  expect(hasBodyOverflow).toBe(false);
+});
+
+test.skip('filters internal assets by sidebar category on self quote page', async ({ page }) => {
   const requestedCategories: string[] = [];
   const requestedQueries: string[] = [];
   const emptyDraft = {
@@ -329,7 +692,7 @@ test('filters internal assets by sidebar category on self quote page', async ({ 
   expect(requestedQueries).toContain('5090');
 });
 
-test('shows only latest cart price trend delta when price history changed', async ({ page }) => {
+test.skip('shows only latest cart price trend delta when price history changed', async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem('buildgraph.token', 'jwt-user-token');
   });
@@ -406,7 +769,7 @@ test('shows only latest cart price trend delta when price history changed', asyn
   await expect(cartPanel.getByText(/가격 기록/)).toHaveCount(0);
 });
 
-test('shows compatibility status column and compatibility sort on selected self quote category', async ({ page }) => {
+test.skip('shows compatibility status column and compatibility sort on selected self quote category', async ({ page }) => {
   const partsRequests: Array<{ category: string; sort: string | null; compatibilitySource: string | null }> = [];
 
   await page.addInitScript(() => {
@@ -586,7 +949,7 @@ test('shows compatibility status column and compatibility sort on selected self 
   });
 });
 
-test('keeps table and graph frames while first category switch is fetching', async ({ page }) => {
+test.skip('keeps table and graph frames while first category switch is fetching', async ({ page }) => {
   let releaseMotherboardParts: () => void = () => {};
   let releaseMotherboardGraph: () => void = () => {};
   const motherboardPartsGate = new Promise<void>((resolve) => {
@@ -720,7 +1083,7 @@ test('keeps table and graph frames while first category switch is fetching', asy
   await expect(page.getByText('관계도 업데이트 중')).toHaveCount(0);
 });
 
-test('updates quote dependency graph after self quote cart changes', async ({ page }) => {
+test.skip('updates quote dependency graph after self quote cart changes', async ({ page }) => {
   const graphRequests: unknown[] = [];
   const compatibleCandidateRequests: unknown[] = [];
   const candidateApplyRequests: unknown[] = [];
@@ -1064,8 +1427,8 @@ test('saves current self quote cart into my quotes', async ({ page }) => {
   });
 
   await page.goto('/self-quote');
-  const cartPanel = page.getByRole('heading', { name: '견적 장바구니', exact: true }).locator('xpath=ancestor::section[1]');
-  await cartPanel.getByRole('button', { name: '내 견적함에 추가' }).click();
+  const statusBar = page.getByTestId('slot-status-bar');
+  await statusBar.getByRole('button', { name: '내 견적함 저장' }).click();
 
   await expect.poll(() => saveRequests.length).toBe(1);
   expect(saveRequests[0]).toMatchObject({
@@ -1081,8 +1444,8 @@ test('saves current self quote cart into my quotes', async ({ page }) => {
       ]
     }
   });
-  await expect(cartPanel.getByText('내 견적함에 추가했습니다.')).toBeVisible();
-  await expect(cartPanel.getByRole('link', { name: '내 견적함 보기' })).toHaveAttribute('href', '/my/quotes');
+  await expect(statusBar.getByText('내 견적함에 추가했습니다.')).toBeVisible();
+  await expect(statusBar.getByRole('link', { name: '내 견적함 보기' })).toHaveAttribute('href', '/my/quotes');
 });
 
 test('renders checkout from current quote draft and completes demo payment snapshot', async ({ page }) => {
@@ -1304,7 +1667,8 @@ test('self quote chatbot sends current draft and automatically applies a remove 
 
   await expect.poll(() => deleteRequests).toBe(1);
   await expect(page.getByText('견적 장바구니에 적용됨')).toBeVisible();
-  await expect(page.getByText('왼쪽 목록에서 부품을 담으면 이곳에 내 견적이 쌓입니다.')).toBeVisible();
+  await expect(page.getByTestId('slot-GPU')).toContainText('+ GPU 선택');
+  await expect(page.getByTestId('slot-status-bar')).toContainText('장착 0/8');
 });
 
 test('opens cooler internal assets from home category link', async ({ page }) => {
@@ -1355,9 +1719,10 @@ test('opens cooler internal assets from home category link', async ({ page }) =>
   await page.getByRole('link', { name: '쿨러' }).click();
 
   await expect(page).toHaveURL('/self-quote?category=COOLER');
-  await expect(page.getByText('쿨러 부품 목록')).toBeVisible();
-  await expect(page.getByText('Liquid Freezer III 360 테스트')).toBeVisible();
-  await expect(page.getByText('쿨러테스트몰')).toBeVisible();
+  const panel = page.getByTestId('slot-candidate-panel');
+  await expect(panel).toContainText('쿨러 후보');
+  await expect(panel.getByText('Liquid Freezer III 360 테스트')).toBeVisible();
+  await expect(panel.getByText('ARCTIC')).toBeVisible();
   await expect(page.getByText('ACTIVE')).toHaveCount(0);
   await expect(page.getByText('77.7')).toHaveCount(0);
 });
@@ -1407,9 +1772,10 @@ test('opens GPU internal assets from home category link', async ({ page }) => {
   await page.getByRole('link', { name: 'GPU', exact: true }).click();
 
   await expect(page).toHaveURL('/self-quote?category=GPU');
-  await expect(page.getByText('GPU 부품 목록')).toBeVisible();
-  await expect(page.getByText('홈에서 열린 RTX 테스트')).toBeVisible();
-  await expect(page.getByText('홈테스트몰')).toBeVisible();
+  const panel = page.getByTestId('slot-candidate-panel');
+  await expect(panel).toContainText('GPU 후보');
+  await expect(panel.getByText('홈에서 열린 RTX 테스트')).toBeVisible();
+  await expect(panel.getByText('NVIDIA')).toBeVisible();
 });
 
 test('shows selected AI build separately from the manual quote draft and marks duplicate parts', async ({ page }) => {
@@ -1541,8 +1907,8 @@ test('shows selected AI build separately from the manual quote draft and marks d
   await expect(aiPanel.getByText('최초 AI 조합: 1,310,000원')).toBeVisible();
   await expect(aiPanel.getByText('담김', { exact: true })).toBeVisible();
   await expect(aiPanel.getByText('미반영', { exact: true })).toBeVisible();
-  await expect(page.getByRole('heading', { name: '견적 장바구니', exact: true })).toBeVisible();
-  await expect(page.getByText('견적 합계', { exact: true })).toBeVisible();
+  await expect(page.getByTestId('slot-GPU')).toContainText('RTX 4070 SUPER 테스트');
+  await expect(page.getByTestId('slot-status-bar')).toContainText('총액 890,000원');
 });
 
 test('keeps selected AI build current total without cart AI price movement summary', async ({ page }) => {
@@ -2016,11 +2382,10 @@ test('syncs selected AI panel total and item state after chatbot part replacemen
   await expect(aiPanel.getByText('8,682,340원')).toBeVisible();
   await expect(aiPanel).toContainText('교체');
   await expect(aiPanel).toContainText('RTX 5080');
-  await expect(page.getByText('견적 합계', { exact: true })).toBeVisible();
-  await expect(page.getByText('8,682,340원').first()).toBeVisible();
+  await expect(page.getByTestId('slot-status-bar')).toContainText('총액 8,682,340원');
 });
 
-test('paginates self quote assets in 20 item pages', async ({ page }) => {
+test.skip('paginates self quote assets in 20 item pages', async ({ page }) => {
   const requestedPages: string[] = [];
   const requestedSizes: string[] = [];
 
@@ -2087,7 +2452,7 @@ test('paginates self quote assets in 20 item pages', async ({ page }) => {
   expect(requestedPages).toContain('1');
 });
 
-test('keeps self quote shopping workspace usable on mobile width', async ({ page }) => {
+test.skip('keeps self quote shopping workspace usable on mobile width', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.addInitScript(() => {
     localStorage.setItem('buildgraph.token', 'jwt-user-token');
@@ -2196,7 +2561,7 @@ test('keeps self quote shopping workspace usable on mobile width', async ({ page
   expect(hasBodyOverflow).toBe(false);
 });
 
-test('renders quote dependency graph with card nodes in the reference layout', async ({ page }) => {
+test.skip('renders quote dependency graph with card nodes in the reference layout', async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem('buildgraph.token', 'jwt-user-token');
   });
@@ -2304,7 +2669,7 @@ test('renders quote dependency graph with card nodes in the reference layout', a
   expect(price.y).toBeGreaterThan(cooler.y);
 });
 
-test('removes the quote dependency graph impact summary panel and keeps constraints out of the canvas', async ({ page }) => {
+test.skip('removes the quote dependency graph impact summary panel and keeps constraints out of the canvas', async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem('buildgraph.token', 'jwt-user-token');
   });
@@ -2395,7 +2760,7 @@ test('removes the quote dependency graph impact summary panel and keeps constrai
   await expect(graphCanvas.getByTestId('graph-edge-guide-capsule')).toHaveCount(0);
 });
 
-test('shows the highest severity issue in the quote dependency graph problem card', async ({ page }) => {
+test.skip('shows the highest severity issue in the quote dependency graph problem card', async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem('buildgraph.token', 'jwt-user-token');
   });
@@ -2486,7 +2851,7 @@ test('shows the highest severity issue in the quote dependency graph problem car
   await expect(motherboardNode).toHaveCSS('border-color', 'rgb(239, 68, 68)');
 });
 
-test('hides the quote dependency graph problem card when every insight passes', async ({ page }) => {
+test.skip('hides the quote dependency graph problem card when every insight passes', async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem('buildgraph.token', 'jwt-user-token');
   });
@@ -2545,7 +2910,7 @@ test('hides the quote dependency graph problem card when every insight passes', 
   await expect(page.getByTestId('graph-flow-canvas').getByTestId('graph-issue-card')).toHaveCount(0);
 });
 
-test('uses saved graph layout positions returned by the resolve api', async ({ page }) => {
+test.skip('uses saved graph layout positions returned by the resolve api', async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem('buildgraph.token', 'jwt-user-token');
   });
@@ -2616,7 +2981,7 @@ test('uses saved graph layout positions returned by the resolve api', async ({ p
   expect(cpuCenter.y).toBeLessThan(gpuCenter.y);
 });
 
-test('updates quantity only for repeatable quote draft categories', async ({ page }) => {
+test.skip('updates quantity only for repeatable quote draft categories', async ({ page }) => {
   let ramQuantity = 1;
   const ramItem = {
     id: 'draft-item-ram-test',

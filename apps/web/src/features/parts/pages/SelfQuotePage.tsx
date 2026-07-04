@@ -18,6 +18,7 @@ import {
 } from '../../quote/aiSelection';
 import { resolveBuildGraph, saveBuildFromChat } from '../../quote/quoteApi';
 import { partImageUrl, partShortSpec } from '../partDisplay';
+import { SlotBoard } from '../components/SlotBoard';
 import { deleteQuoteDraftItem, getCurrentQuoteDraft, getPartPriceHistory, listParts, patchQuoteDraftItem, putQuoteDraftItem } from '../partsApi';
 import type { PartRow, PartSearchParams, QuoteDraft, QuoteDraftItem } from '../types';
 
@@ -49,14 +50,6 @@ export function SelfQuotePage() {
   const [aiBuild, setAiBuild] = useState<AiSelectedBuild | null>(() => readSelectedAiBuild());
   const [pendingPartActionId, setPendingPartActionId] = useState<string | null>(null);
   const hasToken = Boolean(getToken());
-  const compatibilitySource = category ? 'QUOTE_DRAFT_CURRENT' : undefined;
-  const { data, isError, isFetching, isLoading, isPlaceholderData } = useQuery({
-    queryKey: ['parts', 'self-quote', category, query, sort, compatibilitySource, page],
-    queryFn: () => listParts({ category, q: query, page, size: PAGE_SIZE, sort, compatibilitySource }),
-    placeholderData: keepPreviousData,
-    refetchInterval: 30_000,
-    refetchOnWindowFocus: true
-  });
   const { data: quoteDraft, isError: isQuoteDraftError, isLoading: isQuoteDraftLoading } = useQuery({
     queryKey: ['quote-draft', 'current'],
     queryFn: getCurrentQuoteDraft,
@@ -68,6 +61,13 @@ export function SelfQuotePage() {
   });
   const deleteMutation = useMutation({
     mutationFn: (partId: string) => deleteQuoteDraftItem(partId),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['quote-draft', 'current'] })
+  });
+  const replaceMutation = useMutation({
+    mutationFn: async ({ oldPartId, partId }: { oldPartId: string; partId: string }) => {
+      await deleteQuoteDraftItem(oldPartId);
+      return putQuoteDraftItem(partId, 1);
+    },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['quote-draft', 'current'] })
   });
   const quantityMutation = useMutation({
@@ -82,28 +82,8 @@ export function SelfQuotePage() {
     }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['build-history'] })
   });
-  const parts = data?.items ?? [];
-  const total = data?.total ?? 0;
-  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
-  const safePage = Math.min(page, totalPages - 1);
-  const fromIndex = total === 0 ? 0 : safePage * PAGE_SIZE + 1;
-  const toIndex = total === 0 ? 0 : Math.min((safePage + 1) * PAGE_SIZE, total);
   const draftItems = quoteDraft?.items ?? [];
   const selectedTotal = quoteDraft?.totalPrice ?? 0;
-  const selectedPartIds = new Set(draftItems.map((part) => part.partId));
-  const graphFocus = quoteGraphFocus(category);
-  const graphQuery = useQuery({
-    queryKey: ['build-graph', 'quote-draft-current', quoteGraphSignature(quoteDraft?.items ?? []), graphFocus.mode, graphFocus.category],
-    queryFn: () => resolveBuildGraph({
-      source: 'QUOTE_DRAFT_CURRENT',
-      view: 'FOCUSED',
-      focus: graphFocus
-    }),
-    placeholderData: keepPreviousData,
-    enabled: hasToken && !isQuoteDraftLoading
-  });
-  const showPartsSkeleton = isLoading && !data;
-  const showPartsRefreshing = isFetching && Boolean(data);
 
   useEffect(() => {
     const nextCategory = normalizeCategory(searchParams.get('category'));
@@ -163,27 +143,6 @@ export function SelfQuotePage() {
     });
   };
 
-  const movePage = useCallback((nextPage: number) => {
-    const normalizedPage = Math.min(Math.max(nextPage, 0), totalPages - 1);
-    setPage(normalizedPage);
-    setSearchParams((current) => {
-      const nextParams = new URLSearchParams(current);
-      if (normalizedPage === 0) {
-        nextParams.delete('page');
-      } else {
-        nextParams.set('page', String(normalizedPage));
-      }
-      return nextParams;
-    });
-  }, [setSearchParams, totalPages]);
-
-  useEffect(() => {
-    if (!data || isPlaceholderData || page === safePage) {
-      return;
-    }
-    movePage(safePage);
-  }, [data, isPlaceholderData, movePage, page, safePage]);
-
   useEffect(() => {
     const syncSelectedBuild = () => setAiBuild(readSelectedAiBuild());
     window.addEventListener(AI_SELECTED_BUILD_CHANGED_EVENT, syncSelectedBuild);
@@ -204,6 +163,18 @@ export function SelfQuotePage() {
     setPendingPartActionId(part.id);
     addMutation.mutate(
       { partId: part.id, quantity: 1 },
+      { onSettled: () => setPendingPartActionId(null) }
+    );
+  };
+
+  const replaceRepeatablePart = (oldPartId: string, part: PartRow) => {
+    if (!hasToken) {
+      navigate(`/login?redirect=${encodeURIComponent(`${location.pathname}${location.search}`)}`);
+      return;
+    }
+    setPendingPartActionId(part.id);
+    replaceMutation.mutate(
+      { oldPartId, partId: part.id },
       { onSettled: () => setPendingPartActionId(null) }
     );
   };
@@ -238,13 +209,9 @@ export function SelfQuotePage() {
                 셀프 견적
               </div>
               <h1 className="mt-1 text-xl font-black tracking-tight text-commerce-ink sm:text-2xl">부품을 고르고 견적 장바구니에 담으세요</h1>
-              <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-500">카테고리별 내부 자산 · 저장된 현재가 기준. 오른쪽에서 총액을 바로 확인합니다.</p>
+              <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-500">슬롯을 눌러 호환 후보를 보고, 현재 견적을 조립 보드 위에서 바로 교체합니다.</p>
             </div>
             <div className="flex items-center gap-2 text-xs">
-              <div className="rounded-md border border-commerce-line bg-slate-50 px-3 py-2">
-                <span className="font-black text-commerce-ink">{total.toLocaleString()}</span>
-                <span className="ml-1 text-slate-500">상품</span>
-              </div>
               <div className="rounded-md border border-commerce-line bg-slate-50 px-3 py-2">
                 <span className="font-black text-commerce-ink">{draftItems.length}</span>
                 <span className="ml-1 text-slate-500">선택</span>
@@ -265,178 +232,21 @@ export function SelfQuotePage() {
           />
         ) : null}
 
-        <BuildDependencyGraph
-          graph={graphQuery.data}
-          isLoading={graphQuery.isLoading || (hasToken && isQuoteDraftLoading)}
-          isRefreshing={graphQuery.isFetching && Boolean(graphQuery.data)}
-          isError={graphQuery.isError}
-          totalPrice={selectedTotal}
-          title="견적 관계도"
-          subtitle="장바구니에 담긴 부품이 서로 어떤 조건으로 연결되는지 확인합니다."
-          onCategorySelect={selectCategory}
-          candidateContext={{
-            source: 'QUOTE_DRAFT_CURRENT',
-            readOnly: false,
-            selectedPartIds,
-            onSelectPart: addPart
-          }}
+        <SlotBoard
+          quoteDraft={quoteDraft}
+          hasToken={hasToken}
+          isLoading={hasToken && isQuoteDraftLoading}
+          isError={isQuoteDraftError}
+          activeCategory={category}
+          pendingPartActionId={pendingPartActionId}
+          saveStatus={saveQuoteMutation.isPending ? 'pending' : saveQuoteMutation.isSuccess ? 'success' : saveQuoteMutation.isError ? 'error' : 'idle'}
+          onSelectCategory={selectCategory}
+          onAddPart={addPart}
+          onRemovePart={removePart}
+          onReplaceRepeatablePart={replaceRepeatablePart}
+          onSaveDraft={(draft) => saveQuoteMutation.mutate(draft)}
+          loginHref={`/login?redirect=${encodeURIComponent(`${location.pathname}${location.search}`)}`}
         />
-
-        <div className="grid gap-5 xl:grid-cols-[216px_minmax(0,1fr)_320px]">
-          <CategorySidebar items={selfQuoteCategories} activeValue={category} onSelect={selectCategory} />
-
-          <section className="min-w-0">
-            <Panel title={categoryLabel(category)} subtitle="CPU/GPU/메인보드/파워/케이스/쿨러는 교체 저장, RAM/SSD는 여러 상품 추가가 가능합니다.">
-              <div className="mb-4 grid gap-3 lg:grid-cols-[minmax(0,1fr)_160px_128px]">
-                <label className="flex min-h-11 items-center gap-2 rounded-md border border-commerce-line bg-white px-3 focus-within:border-commerce-ink focus-within:ring-4 focus-within:ring-blue-100">
-                  <Search size={17} className="text-slate-400" />
-                  <span className="sr-only">부품 검색</span>
-                  <input value={query} onChange={(event) => updateQuery(event.target.value)} placeholder="부품명, 제조사, 사양 검색" className="min-w-0 flex-1 bg-transparent text-sm font-medium outline-none placeholder:text-slate-400" />
-                </label>
-                <label className="flex min-h-11 items-center gap-2 rounded-md border border-commerce-line bg-white px-3">
-                  <SlidersHorizontal size={17} className="text-slate-400" />
-                  <span className="sr-only">정렬 기준</span>
-                  <select aria-label="정렬 기준" value={sort} onChange={(event) => updateSort(event.target.value as PartSearchParams['sort'])} className="min-w-0 flex-1 bg-transparent text-sm font-bold text-slate-700 outline-none">
-                    {category ? <option value="compatibility">호환성순</option> : <option value="category">카테고리순</option>}
-                    <option value="price_asc">가격 낮은순</option>
-                    <option value="price_desc">가격 높은순</option>
-                    <option value="name">이름순</option>
-                  </select>
-                </label>
-                <button type="button" onClick={() => { selectCategory(''); updateQuery(''); }} className="min-h-11 rounded-md border border-commerce-line bg-white px-3 py-2 text-sm font-black text-slate-700 hover:border-commerce-ink hover:text-commerce-ink">
-                  전체 보기
-                </button>
-              </div>
-              {showPartsSkeleton ? <PartsTableSkeleton showCompatibility={Boolean(category)} /> : null}
-              {isError && !data ? <div className="rounded-md border border-orange-200 bg-orange-50 p-5 text-sm text-orange-700">부품 목록 API를 불러오지 못했습니다.</div> : null}
-              {!showPartsSkeleton && data ? (
-                <div className="relative">
-                  {isError ? <div className="mb-3 rounded-md border border-orange-200 bg-orange-50 p-3 text-xs font-bold text-orange-700">새 부품 목록을 불러오지 못해 이전 목록을 유지합니다.</div> : null}
-                  <div className={showPartsRefreshing ? 'pointer-events-none opacity-45 transition-opacity duration-150' : 'transition-opacity duration-150'}>
-                    <div className="mb-3 flex flex-col gap-2 text-xs font-bold text-slate-500 sm:flex-row sm:items-center sm:justify-between">
-                      <span>{total.toLocaleString()}개 중 {fromIndex.toLocaleString()}-{toIndex.toLocaleString()}개 표시</span>
-                      <span>페이지 {safePage + 1} / {totalPages}</span>
-                    </div>
-                    <DataTable
-                      columns={partTableColumns(Boolean(category))}
-                      rows={partRows(parts, selectedPartIds, addPart, removePart, pendingPartActionId, Boolean(category))}
-                    />
-                    <div className="mt-4 flex items-center justify-end gap-2">
-                      <button
-                        type="button"
-                        onClick={() => movePage(safePage - 1)}
-                        disabled={safePage === 0 || showPartsRefreshing}
-                        className="rounded-md border border-commerce-line bg-white px-3 py-2 text-sm font-black text-slate-700 disabled:cursor-not-allowed disabled:border-slate-200 disabled:text-slate-300"
-                      >
-                        이전
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => movePage(safePage + 1)}
-                        disabled={safePage >= totalPages - 1 || showPartsRefreshing}
-                        className="rounded-md border border-commerce-line bg-white px-3 py-2 text-sm font-black text-slate-700 disabled:cursor-not-allowed disabled:border-slate-200 disabled:text-slate-300"
-                      >
-                        다음
-                      </button>
-                    </div>
-                  </div>
-                  {showPartsRefreshing ? (
-                    <div className="absolute inset-x-0 top-11 z-10 flex justify-center">
-                      <div className="rounded-full border border-blue-100 bg-white/95 px-3 py-1.5 text-xs font-black text-brand-blue shadow-product">
-                        목록 업데이트 중
-                      </div>
-                    </div>
-                  ) : null}
-                </div>
-              ) : null}
-            </Panel>
-          </section>
-
-          <aside className="min-w-0 xl:sticky xl:top-5 xl:self-start">
-            <Panel
-              title="견적 장바구니"
-              subtitle="선택한 부품 총액과 검증 진입점을 확인합니다."
-              action={quoteDraft && draftItems.length > 0 ? (
-                <button
-                  type="button"
-                  onClick={() => saveQuoteMutation.mutate(quoteDraft)}
-                  disabled={saveQuoteMutation.isPending}
-                  className="inline-flex min-h-9 items-center gap-1.5 rounded-md bg-brand-blue px-3 text-xs font-black text-white hover:bg-blue-700 disabled:cursor-wait disabled:bg-slate-400"
-                >
-                  <FolderPlus size={14} />
-                  {saveQuoteMutation.isPending ? '추가 중' : '내 견적함에 추가'}
-                </button>
-              ) : null}
-            >
-              <QuoteTotalCard totalPrice={selectedTotal} />
-              <div className="mt-4 space-y-2">
-                {!hasToken ? (
-                  <div className="rounded-md border border-dashed border-slate-300 p-4 text-sm text-slate-500">
-                    로그인하면 제품 상세와 목록에서 담은 부품이 서버 견적초안에 저장됩니다.
-                    <Link to={`/login?redirect=${encodeURIComponent(`${location.pathname}${location.search}`)}`} className="mt-3 block rounded-md bg-commerce-ink px-3 py-2 text-center text-xs font-black text-white">
-                      로그인하고 견적 담기
-                    </Link>
-                  </div>
-                ) : isQuoteDraftLoading ? (
-                  <div className="rounded-md border border-commerce-line p-4 text-sm text-slate-500">내 견적초안을 불러오는 중입니다.</div>
-                ) : isQuoteDraftError ? (
-                  <div className="rounded-md border border-orange-200 bg-orange-50 p-4 text-sm text-orange-700">견적초안 API를 불러오지 못했습니다.</div>
-                ) : draftItems.length === 0 ? (
-                  <div className="rounded-md border border-dashed border-slate-300 p-4 text-sm text-slate-500">
-                    왼쪽 목록에서 부품을 담으면 이곳에 내 견적이 쌓입니다.
-                  </div>
-                ) : draftItems.map((part) => (
-                  <div key={part.partId} className="rounded-md border border-commerce-line bg-white p-3 text-xs">
-                    <div className="mb-2 flex items-center justify-between gap-2">
-                      <span className="rounded bg-slate-100 px-2 py-1 font-black text-slate-700">{part.category}</span>
-                      <span className="flex items-center gap-1 font-bold text-commerce-green"><CheckCircle2 size={13} /> 선택됨</span>
-                    </div>
-                    <div className="font-bold leading-5 text-commerce-ink">{part.name}</div>
-                    <div className="mt-1 text-slate-500">수량 {part.quantity}개</div>
-                    <PriceTrendBadge partId={part.partId} />
-                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-black text-brand-blue">{part.lineTotal.toLocaleString()}원</span>
-                      <div className="flex items-center gap-2">
-                        {allowsQuantity(part.category) ? <DraftQuantityStepper item={part} onChange={updateQuantity} disabled={quantityMutation.isPending} /> : null}
-                        <button type="button" aria-label={`${part.name} 견적에서 제거`} onClick={() => removePart(part.partId)} className="rounded-md border border-commerce-line px-2 py-1 font-black text-slate-600 hover:border-commerce-sale hover:text-commerce-sale">
-                          빼기
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                ))}
-                {saveQuoteMutation.isSuccess ? (
-                  <div className="space-y-2">
-                    <StateMessage type="success" title="내 견적함에 추가했습니다." body="저장된 견적은 내 견적함 / 목표가 알림 화면에서 다시 확인할 수 있습니다." />
-                    <Link to="/my/quotes" className="flex min-h-10 items-center justify-center rounded-md border border-emerald-200 bg-emerald-50 px-3 text-xs font-black text-emerald-700 hover:border-emerald-300">
-                      내 견적함 보기
-                    </Link>
-                  </div>
-                ) : null}
-                {saveQuoteMutation.isError ? (
-                  <StateMessage type="warn" title="내 견적함 추가 실패" body="현재 견적을 저장하지 못했습니다. 잠시 후 다시 시도해 주세요." />
-                ) : null}
-              </div>
-              <div className="mt-4 space-y-3">
-                <button className="flex w-full min-h-11 items-center justify-center gap-2 rounded-md bg-commerce-ink px-4 py-3 text-sm font-black text-white hover:bg-slate-700">
-                  <PackageCheck size={17} />
-                  Tool 검증하기
-                </button>
-                {draftItems.length > 0 ? (
-                  <Link to="/checkout" className="flex min-h-11 items-center justify-center gap-2 rounded-md border border-commerce-line bg-white px-4 py-3 text-center text-sm font-black text-commerce-ink hover:border-commerce-ink">
-                    <ShoppingCart size={17} className="text-commerce-amber" />
-                    구매하기
-                  </Link>
-                ) : (
-                  <button type="button" disabled className="flex w-full min-h-11 cursor-not-allowed items-center justify-center gap-2 rounded-md border border-slate-200 bg-slate-50 px-4 py-3 text-center text-sm font-black text-slate-300">
-                    <ShoppingCart size={17} />
-                    구매하기
-                  </button>
-                )}
-              </div>
-            </Panel>
-          </aside>
-        </div>
       </div>
     </Screen>
   );
