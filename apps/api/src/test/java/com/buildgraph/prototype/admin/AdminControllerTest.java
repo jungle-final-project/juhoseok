@@ -197,6 +197,79 @@ class AdminControllerTest {
     }
 
     @Test
+    void slotBoardLayoutReturnsSavedDefaultLayoutForAdminToken() throws Exception {
+        when(buildGraphLayoutService.getDefaultSlotBoardLayout()).thenReturn(Map.of(
+                "layoutKey", "SLOT_BOARD_DEFAULT",
+                "source", "SAVED",
+                "positions", Map.of(
+                        "CPU", Map.of("x", 14, "y", 32, "width", 17, "height", 17),
+                        "GPU", Map.of("x", 8, "y", 64, "width", 82, "height", 13)
+                ),
+                "updatedAt", "2026-07-05T00:00:00Z"
+        ));
+
+        mockMvc.perform(get("/api/admin/slot-board-layouts/default")
+                        .header("Authorization", ADMIN_TOKEN))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.layoutKey").value("SLOT_BOARD_DEFAULT"))
+                .andExpect(jsonPath("$.source").value("SAVED"))
+                .andExpect(jsonPath("$.positions.CPU.x").value(14))
+                .andExpect(jsonPath("$.positions.GPU.width").value(82));
+
+        verify(currentUserService).requireAdmin(ADMIN_TOKEN);
+        verify(buildGraphLayoutService).getDefaultSlotBoardLayout();
+    }
+
+    @Test
+    void slotBoardLayoutSavesDefaultLayoutForAdminToken() throws Exception {
+        when(buildGraphLayoutService.saveDefaultSlotBoardLayout(anyMap(), eq(ADMIN))).thenReturn(Map.of(
+                "layoutKey", "SLOT_BOARD_DEFAULT",
+                "source", "SAVED",
+                "positions", Map.of(
+                        "CPU", Map.of("x", 15, "y", 33, "width", 17, "height", 17),
+                        "GPU", Map.of("x", 10, "y", 66, "width", 80, "height", 13)
+                )
+        ));
+
+        mockMvc.perform(put("/api/admin/slot-board-layouts/default")
+                        .header("Authorization", ADMIN_TOKEN)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "positions": {
+                                    "CPU": { "x": 15, "y": 33, "width": 17, "height": 17 },
+                                    "GPU": { "x": 10, "y": 66, "width": 80, "height": 13 }
+                                  }
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.source").value("SAVED"))
+                .andExpect(jsonPath("$.positions.CPU.x").value(15))
+                .andExpect(jsonPath("$.positions.GPU.width").value(80));
+
+        verify(currentUserService).requireAdmin(ADMIN_TOKEN);
+        verify(buildGraphLayoutService).saveDefaultSlotBoardLayout(anyMap(), eq(ADMIN));
+    }
+
+    @Test
+    void slotBoardLayoutResetDeletesSavedLayoutForAdminToken() throws Exception {
+        when(buildGraphLayoutService.resetDefaultSlotBoardLayout(ADMIN)).thenReturn(Map.of(
+                "layoutKey", "SLOT_BOARD_DEFAULT",
+                "source", "DEFAULT",
+                "positions", Map.of("CPU", Map.of("x", 14, "y", 32, "width", 17, "height", 17))
+        ));
+
+        mockMvc.perform(delete("/api/admin/slot-board-layouts/default")
+                        .header("Authorization", ADMIN_TOKEN))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.source").value("DEFAULT"))
+                .andExpect(jsonPath("$.positions.CPU.width").value(17));
+
+        verify(currentUserService).requireAdmin(ADMIN_TOKEN);
+        verify(buildGraphLayoutService).resetDefaultSlotBoardLayout(ADMIN);
+    }
+
+    @Test
     void auditLogsReturnsUnauthorizedErrorResponseWhenAdminTokenIsMissing() throws Exception {
         mockMvc.perform(get("/api/admin/audit-logs/recent"))
                 .andExpect(status().isUnauthorized())

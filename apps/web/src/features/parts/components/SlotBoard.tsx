@@ -5,7 +5,7 @@ import { Link } from 'react-router-dom';
 import { StateMessage } from '../../../components/ui';
 import { PART_CATEGORY_LABELS, type PartCategory } from '../../quote/aiSelection';
 import { partImageUrl } from '../partDisplay';
-import { listParts } from '../partsApi';
+import { listParts, type SlotBoardLayoutPosition } from '../partsApi';
 import type { PartRow, PartSearchParams, QuoteDraft, QuoteDraftItem } from '../types';
 
 const SLOT_CATEGORIES: PartCategory[] = ['CPU', 'MOTHERBOARD', 'RAM', 'GPU', 'STORAGE', 'PSU', 'CASE', 'COOLER'];
@@ -16,15 +16,15 @@ const VISUAL_SLOT_CAPACITY: Partial<Record<PartCategory, number>> = {
   STORAGE: 2
 };
 
-const slotLayout: Record<PartCategory, { left: string; top: string; width: string; height: string }> = {
-  CASE: { left: '1.5%', top: '1.5%', width: '97%', height: '97%' },
-  COOLER: { left: '4%', top: '4%', width: '58%', height: '13%' },
-  MOTHERBOARD: { left: '7%', top: '22%', width: '86%', height: '58%' },
-  CPU: { left: '14%', top: '32%', width: '17%', height: '17%' },
-  RAM: { left: '39%', top: '30%', width: '17%', height: '29%' },
-  GPU: { left: '8%', top: '64%', width: '82%', height: '13%' },
-  STORAGE: { left: '12%', top: '52%', width: '30%', height: '9%' },
-  PSU: { left: '4%', top: '86%', width: '38%', height: '11%' }
+export const DEFAULT_SLOT_BOARD_LAYOUT: Record<PartCategory, SlotBoardLayoutPosition> = {
+  CASE: { x: 1.5, y: 1.5, width: 97, height: 97 },
+  COOLER: { x: 4, y: 4, width: 58, height: 13 },
+  MOTHERBOARD: { x: 7, y: 22, width: 86, height: 58 },
+  CPU: { x: 14, y: 32, width: 17, height: 17 },
+  RAM: { x: 39, y: 30, width: 17, height: 29 },
+  GPU: { x: 8, y: 64, width: 82, height: 13 },
+  STORAGE: { x: 12, y: 52, width: 30, height: 9 },
+  PSU: { x: 4, y: 86, width: 38, height: 11 }
 };
 
 type SlotBoardProps = {
@@ -34,6 +34,7 @@ type SlotBoardProps = {
   isError?: boolean;
   activeCategory?: string;
   pendingPartActionId?: string | null;
+  layoutPositions?: Partial<Record<PartCategory, SlotBoardLayoutPosition>>;
   saveStatus?: 'idle' | 'pending' | 'success' | 'error';
   onSelectCategory?: (category: PartCategory) => void;
   onAddPart: (part: PartRow) => void;
@@ -58,6 +59,7 @@ export function SlotBoard({
   isError = false,
   activeCategory,
   pendingPartActionId,
+  layoutPositions,
   saveStatus = 'idle',
   onSelectCategory,
   onAddPart,
@@ -167,6 +169,7 @@ export function SlotBoard({
                   pendingPartActionId={pendingPartActionId}
                   onSelect={() => selectSlot(category)}
                   onRemove={onRemovePart}
+                  layoutPosition={layoutPositions?.[category]}
                 />
               ))}
             </div>
@@ -203,6 +206,7 @@ function PartSlot({
   group,
   selected,
   pendingPartActionId,
+  layoutPosition,
   onSelect,
   onRemove
 }: {
@@ -210,6 +214,7 @@ function PartSlot({
   group: SlotGroup;
   selected: boolean;
   pendingPartActionId?: string | null;
+  layoutPosition?: SlotBoardLayoutPosition;
   onSelect: () => void;
   onRemove: (partId: string) => void;
 }) {
@@ -219,7 +224,7 @@ function PartSlot({
   const displayName = representative ? displaySlotName(group) : emptySlotTitle(category, label);
   const displayPrice = group.total > 0 ? `${group.total.toLocaleString()}원` : '선택 대기';
   const stateLabel = hasItems ? '장착됨' : selected ? '선택 중' : '선택 대기';
-  const style = slotStyle(category);
+  const style = slotStyle(category, layoutPosition);
 
   return (
     <button
@@ -1091,13 +1096,13 @@ function numberAttr(value: unknown, fallback: number) {
   return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
 }
 
-function slotStyle(category: PartCategory) {
-  const layout = slotLayout[category];
+function slotStyle(category: PartCategory, override?: SlotBoardLayoutPosition) {
+  const layout = override ?? DEFAULT_SLOT_BOARD_LAYOUT[category];
   return {
-    '--slot-left': layout.left,
-    '--slot-top': layout.top,
-    '--slot-width': layout.width,
-    '--slot-height': layout.height
+    '--slot-left': `${layout.x}%`,
+    '--slot-top': `${layout.y}%`,
+    '--slot-width': `${layout.width}%`,
+    '--slot-height': `${layout.height}%`
   } as CSSProperties;
 }
 

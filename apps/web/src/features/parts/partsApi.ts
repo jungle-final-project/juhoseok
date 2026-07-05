@@ -1,5 +1,6 @@
 import { api } from '../../lib/api';
 import type { AiBuildItem } from '../quote/aiSelection';
+import type { PartCategory } from '../quote/aiSelection';
 import type {
   CompatiblePartCandidateRequest,
   CompatiblePartCandidateResponse,
@@ -12,6 +13,20 @@ import type {
   QuoteDraft,
   RecommendationEventRequest
 } from './types';
+
+export type SlotBoardLayoutPosition = {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+};
+
+export type SlotBoardLayout = {
+  layoutKey: 'SLOT_BOARD_DEFAULT' | string;
+  source?: 'DEFAULT' | 'SAVED' | string;
+  positions: Partial<Record<PartCategory, SlotBoardLayoutPosition>>;
+  updatedAt?: string | null;
+};
 
 export function listParts(params: PartSearchParams = {}) {
   const search = new URLSearchParams();
@@ -59,6 +74,10 @@ export function getPartPriceHistory(partId: string, params: PartPriceHistoryPara
 
 export function getCurrentQuoteDraft() {
   return api<QuoteDraft>('/api/quote-drafts/current');
+}
+
+export function getDefaultSlotBoardLayout() {
+  return api<SlotBoardLayout>('/api/slot-board-layouts/default');
 }
 
 export function putQuoteDraftItem(partId: string, quantity: number) {

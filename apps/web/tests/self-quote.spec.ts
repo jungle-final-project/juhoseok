@@ -256,6 +256,72 @@ test('renders the self quote slot board instead of the graph and legacy list wor
   await expect(board.getByText('미장착 슬롯 8개가 있습니다.')).toBeVisible();
 });
 
+test('applies saved admin slot board layout positions on the self quote board', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('buildgraph.token', 'jwt-user-token');
+  });
+
+  await page.route('**/api/quote-drafts/current**', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        id: 'draft-slot-layout',
+        status: 'ACTIVE',
+        name: '셀프 견적',
+        items: [],
+        totalPrice: 0,
+        itemCount: 0
+      })
+    });
+  });
+
+  await page.route('**/api/slot-board-layouts/default', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        layoutKey: 'SLOT_BOARD_DEFAULT',
+        source: 'SAVED',
+        positions: {
+          CASE: { x: 1.5, y: 1.5, width: 97, height: 97 },
+          COOLER: { x: 4, y: 4, width: 58, height: 13 },
+          MOTHERBOARD: { x: 7, y: 22, width: 86, height: 58 },
+          CPU: { x: 36, y: 34, width: 17, height: 17 },
+          RAM: { x: 58, y: 30, width: 17, height: 29 },
+          GPU: { x: 8, y: 64, width: 82, height: 13 },
+          STORAGE: { x: 12, y: 52, width: 30, height: 9 },
+          PSU: { x: 4, y: 86, width: 38, height: 11 }
+        }
+      })
+    });
+  });
+
+  await page.route('**/api/parts**', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ items: [], page: 0, size: 20, total: 0 })
+    });
+  });
+
+  await page.goto('/self-quote?category=CPU');
+
+  const canvasBox = await page.getByTestId('slot-assembly-canvas').boundingBox();
+  const cpuBox = await page.getByTestId('slot-CPU').boundingBox();
+  const ramBox = await page.getByTestId('slot-RAM').boundingBox();
+  expect(canvasBox).not.toBeNull();
+  expect(cpuBox).not.toBeNull();
+  expect(ramBox).not.toBeNull();
+
+  const cpuLeftPercent = ((cpuBox!.x - canvasBox!.x) / canvasBox!.width) * 100;
+  const ramLeftPercent = ((ramBox!.x - canvasBox!.x) / canvasBox!.width) * 100;
+  expect(cpuLeftPercent).toBeGreaterThan(32);
+  expect(cpuLeftPercent).toBeLessThan(40);
+  expect(ramLeftPercent).toBeGreaterThan(54);
+  expect(ramLeftPercent).toBeLessThan(62);
+});
+
 test('opens a right candidate panel from a slot and applies a compatible part', async ({ page }) => {
   const partRequests: Array<{ category: string | null; page: string | null; sort: string | null; compatibilitySource: string | null }> = [];
   const putRequests: unknown[] = [];

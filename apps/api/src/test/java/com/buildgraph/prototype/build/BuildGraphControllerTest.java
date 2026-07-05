@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -32,6 +33,9 @@ class BuildGraphControllerTest {
 
     @MockitoBean
     private BuildGraphService buildGraphService;
+
+    @MockitoBean
+    private BuildGraphLayoutService buildGraphLayoutService;
 
     @MockitoBean
     private CurrentUserService currentUserService;
@@ -123,6 +127,30 @@ class BuildGraphControllerTest {
 
         verify(currentUserService).requireUser(USER_TOKEN);
         verify(buildGraphService).resolve(eq(USER_TOKEN), anyMap());
+    }
+
+    @Test
+    void slotBoardLayoutReturnsDefaultLayoutForUserToken() throws Exception {
+        when(buildGraphLayoutService.getDefaultSlotBoardLayout()).thenReturn(MockData.map(
+                "layoutKey", "SLOT_BOARD_DEFAULT",
+                "source", "SAVED",
+                "positions", Map.of(
+                        "CPU", Map.of("x", 14, "y", 32, "width", 17, "height", 17),
+                        "GPU", Map.of("x", 12, "y", 68, "width", 76, "height", 13)
+                ),
+                "updatedAt", "2026-07-05T00:00:00Z"
+        ));
+
+        mockMvc.perform(get("/api/slot-board-layouts/default")
+                        .header("Authorization", USER_TOKEN))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.layoutKey").value("SLOT_BOARD_DEFAULT"))
+                .andExpect(jsonPath("$.source").value("SAVED"))
+                .andExpect(jsonPath("$.positions.CPU.x").value(14))
+                .andExpect(jsonPath("$.positions.GPU.y").value(68));
+
+        verify(currentUserService).requireUser(USER_TOKEN);
+        verify(buildGraphLayoutService).getDefaultSlotBoardLayout();
     }
 
     private static Map<String, Object> node(String id, String type, String category, String label, String status) {

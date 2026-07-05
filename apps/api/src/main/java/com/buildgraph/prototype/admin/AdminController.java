@@ -86,6 +86,27 @@ public class AdminController {
         return buildGraphLayoutService.resetDefaultLayout(admin);
     }
 
+    @GetMapping("/slot-board-layouts/default")
+    Map<String, Object> slotBoardLayout(@RequestHeader(value = "Authorization", required = false) String authorization) {
+        currentUserService.requireAdmin(authorization);
+        return buildGraphLayoutService.getDefaultSlotBoardLayout();
+    }
+
+    @PutMapping("/slot-board-layouts/default")
+    Map<String, Object> saveSlotBoardLayout(
+            @RequestBody(required = false) Map<String, Object> request,
+            @RequestHeader(value = "Authorization", required = false) String authorization
+    ) {
+        CurrentUserService.CurrentUser admin = currentUserService.requireAdmin(authorization);
+        return buildGraphLayoutService.saveDefaultSlotBoardLayout(request == null ? Map.of() : request, admin);
+    }
+
+    @DeleteMapping("/slot-board-layouts/default")
+    Map<String, Object> resetSlotBoardLayout(@RequestHeader(value = "Authorization", required = false) String authorization) {
+        CurrentUserService.CurrentUser admin = currentUserService.requireAdmin(authorization);
+        return buildGraphLayoutService.resetDefaultSlotBoardLayout(admin);
+    }
+
     @GetMapping("/agent-sessions")
     Map<String, Object> agentSessions(@RequestHeader(value = "Authorization", required = false) String authorization) {
         currentUserService.requireAdmin(authorization);

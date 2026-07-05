@@ -19,7 +19,7 @@ import {
 import { resolveBuildGraph, saveBuildFromChat } from '../../quote/quoteApi';
 import { partImageUrl, partShortSpec } from '../partDisplay';
 import { SlotBoard } from '../components/SlotBoard';
-import { deleteQuoteDraftItem, getCurrentQuoteDraft, getPartPriceHistory, listParts, patchQuoteDraftItem, putQuoteDraftItem } from '../partsApi';
+import { deleteQuoteDraftItem, getCurrentQuoteDraft, getDefaultSlotBoardLayout, getPartPriceHistory, listParts, patchQuoteDraftItem, putQuoteDraftItem } from '../partsApi';
 import type { PartRow, PartSearchParams, QuoteDraft, QuoteDraftItem } from '../types';
 
 const selfQuoteCategories = [
@@ -54,6 +54,12 @@ export function SelfQuotePage() {
     queryKey: ['quote-draft', 'current'],
     queryFn: getCurrentQuoteDraft,
     enabled: hasToken
+  });
+  const { data: slotBoardLayout } = useQuery({
+    queryKey: ['slot-board-layout', 'default'],
+    queryFn: getDefaultSlotBoardLayout,
+    enabled: hasToken,
+    staleTime: 5 * 60 * 1000
   });
   const addMutation = useMutation({
     mutationFn: ({ partId, quantity }: { partId: string; quantity: number }) => putQuoteDraftItem(partId, quantity),
@@ -239,6 +245,7 @@ export function SelfQuotePage() {
           isError={isQuoteDraftError}
           activeCategory={category}
           pendingPartActionId={pendingPartActionId}
+          layoutPositions={slotBoardLayout?.positions}
           saveStatus={saveQuoteMutation.isPending ? 'pending' : saveQuoteMutation.isSuccess ? 'success' : saveQuoteMutation.isError ? 'error' : 'idle'}
           onSelectCategory={selectCategory}
           onAddPart={addPart}

@@ -1018,6 +1018,115 @@ test('admin can drag quote graph nodes and save the fixed layout', async ({ page
   await expect(page.getByText('기본 배치로 초기화됨')).toBeVisible();
 });
 
+test('admin can drag self quote slot board parts and save the fixed layout', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('buildgraph.token', 'jwt-admin-token');
+  });
+  await page.route('**/api/auth/me', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ id: 'admin-001', email: 'admin@example.com', role: 'ADMIN' })
+    });
+  });
+
+  await page.route('**/api/admin/build-graph-layouts/default', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        layoutKey: 'DEFAULT',
+        source: 'DEFAULT',
+        positions: {
+          CPU: { x: 20, y: 170 },
+          GPU: { x: 300, y: 270 }
+        }
+      })
+    });
+  });
+
+  let savedPayload: { positions?: Record<string, { x: number; y: number; width: number; height: number }> } | null = null;
+  let resetCalled = false;
+  await page.route('**/api/admin/slot-board-layouts/default', async (route) => {
+    const method = route.request().method();
+    if (method === 'GET') {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          layoutKey: 'SLOT_BOARD_DEFAULT',
+          source: 'DEFAULT',
+          positions: {
+            CASE: { x: 1.5, y: 1.5, width: 97, height: 97 },
+            COOLER: { x: 4, y: 4, width: 58, height: 13 },
+            MOTHERBOARD: { x: 7, y: 22, width: 86, height: 58 },
+            CPU: { x: 14, y: 32, width: 17, height: 17 },
+            RAM: { x: 39, y: 30, width: 17, height: 29 },
+            GPU: { x: 8, y: 64, width: 82, height: 13 },
+            STORAGE: { x: 12, y: 52, width: 30, height: 9 },
+            PSU: { x: 4, y: 86, width: 38, height: 11 }
+          }
+        })
+      });
+      return;
+    }
+    if (method === 'PUT') {
+      savedPayload = JSON.parse(route.request().postData() ?? '{}');
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          layoutKey: 'SLOT_BOARD_DEFAULT',
+          source: 'SAVED',
+          positions: savedPayload?.positions ?? {}
+        })
+      });
+      return;
+    }
+    if (method === 'DELETE') {
+      resetCalled = true;
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          layoutKey: 'SLOT_BOARD_DEFAULT',
+          source: 'DEFAULT',
+          positions: {
+            CPU: { x: 14, y: 32, width: 17, height: 17 },
+            GPU: { x: 8, y: 64, width: 82, height: 13 }
+          }
+        })
+      });
+      return;
+    }
+    await route.fallback();
+  });
+
+  await page.goto('/admin/build-graph-layouts');
+  await page.getByRole('button', { name: '조립 보드 슬롯' }).click();
+
+  await expect(page.getByRole('heading', { name: '조립 보드 슬롯 배치' })).toBeVisible();
+  const gpuSlot = page.getByTestId('admin-slot-layout-GPU');
+  await expect(gpuSlot).toBeVisible();
+  await gpuSlot.scrollIntoViewIfNeeded();
+  const before = await gpuSlot.boundingBox();
+  expect(before).not.toBeNull();
+  await page.mouse.move((before?.x ?? 0) + 40, (before?.y ?? 0) + 30);
+  await page.mouse.down();
+  await page.mouse.move((before?.x ?? 0) + 110, (before?.y ?? 0) + 60, { steps: 8 });
+  await page.mouse.up();
+
+  await expect(page.getByText('저장되지 않은 변경')).toBeVisible();
+  await page.getByRole('button', { name: '고정하기' }).click();
+  await expect.poll(() => savedPayload?.positions?.GPU?.x ?? 0).toBeGreaterThan(8);
+  await expect.poll(() => savedPayload?.positions?.GPU?.width ?? 0).toBe(82);
+  await expect(page.getByText('저장 완료')).toBeVisible();
+
+  await page.getByRole('button', { name: '기본값으로 초기화' }).click();
+  await expect.poll(() => resetCalled).toBe(true);
+  await expect(page.getByText('기본 배치로 초기화됨')).toBeVisible();
+});
+
 test('renders price job and load test admin menu pages for ADMIN role', async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem('buildgraph.token', 'jwt-admin-token');

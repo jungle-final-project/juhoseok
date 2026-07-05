@@ -174,6 +174,20 @@ export type BuildGraphLayout = {
   updatedAt?: string | null;
 };
 
+export type SlotBoardLayoutPosition = {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+};
+
+export type SlotBoardLayout = {
+  layoutKey: 'SLOT_BOARD_DEFAULT' | string;
+  source?: 'DEFAULT' | 'SAVED' | string;
+  positions: Record<string, SlotBoardLayoutPosition>;
+  updatedAt?: string | null;
+};
+
 export type AgentTimelineItem = {
   from: string | null;
   to: string;
@@ -802,6 +816,23 @@ export function saveDefaultBuildGraphLayout(positions: Record<string, BuildGraph
 
 export function resetDefaultBuildGraphLayout() {
   return api<BuildGraphLayout>('/api/admin/build-graph-layouts/default', {
+    method: 'DELETE'
+  });
+}
+
+export function getDefaultSlotBoardLayout() {
+  return api<SlotBoardLayout>('/api/admin/slot-board-layouts/default');
+}
+
+export function saveDefaultSlotBoardLayout(positions: Record<string, SlotBoardLayoutPosition>) {
+  return api<SlotBoardLayout>('/api/admin/slot-board-layouts/default', {
+    method: 'PUT',
+    body: JSON.stringify({ positions })
+  });
+}
+
+export function resetDefaultSlotBoardLayout() {
+  return api<SlotBoardLayout>('/api/admin/slot-board-layouts/default', {
     method: 'DELETE'
   });
 }
