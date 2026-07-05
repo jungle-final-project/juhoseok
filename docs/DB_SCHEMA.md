@@ -368,7 +368,7 @@ Owner: 1번, 관리자 shell 협업 5번
 |---|---|---:|---|---|
 | `id` | `BIGINT` | no | - | 내부 PK |
 | `public_id` | `UUID` | no | - | 외부 ID |
-| `layout_key` | `VARCHAR(50)` | no | - | 배치 키. v1은 `DEFAULT` 1개 |
+| `layout_key` | `VARCHAR(50)` | no | - | 배치 키. 관계도는 `DEFAULT`, 셀프 견적 조립 보드는 `SLOT_BOARD_DEFAULT` |
 | `positions_json` | `JSONB` | no | - | `{ "CPU": { "x": 20, "y": 170 } }` 형태 category 좌표 |
 | `created_by` | `BIGINT` | yes | `users.id` | 최초 저장 관리자 |
 | `updated_by` | `BIGINT` | yes | `users.id` | 마지막 수정 관리자 |
@@ -383,10 +383,11 @@ Index:
 
 MVP 기준 결정값:
 
-- 저장 기준은 node id가 아니라 `category` 키다. 예: `CPU`, `MOTHERBOARD`, `RAM`, `GPU`, `STORAGE`, `PSU`, `CASE`, `COOLER`, `PRICE`.
-- `positions_json`은 UI layout 설정을 저장하기 위한 가변 JSONB다. 이 값은 부품 관계나 FK를 숨기는 용도가 아니며, 관계도 렌더링 좌표만 가진다.
+- 저장 기준은 node id가 아니라 `category` 키다. 관계도 예: `CPU`, `MOTHERBOARD`, `RAM`, `GPU`, `STORAGE`, `PSU`, `CASE`, `COOLER`, `PRICE`. 조립 보드 예: `CPU`, `MOTHERBOARD`, `RAM`, `GPU`, `STORAGE`, `PSU`, `CASE`, `COOLER`.
+- `positions_json`은 UI layout 설정을 저장하기 위한 가변 JSONB다. 이 값은 부품 관계나 FK를 숨기는 용도가 아니며, 관계도 렌더링 좌표 또는 조립 보드 슬롯 좌표만 가진다.
 - `PRICE`는 `parts.category` 값이 아니라 예산/총액 제약을 표시하는 관계도 전용 pseudo node category다. `parts.category`나 `build_items.category`에 `PRICE`를 저장하지 않는다.
 - 사용자/홈 관계도 API는 `build_graph_layouts.layout_key = 'DEFAULT'` 좌표를 `nodes[].position`으로 내려준다.
+- 셀프 견적 조립 보드는 `build_graph_layouts.layout_key = 'SLOT_BOARD_DEFAULT'` 좌표를 `{ x, y, width, height }` 퍼센트 값으로 읽어 슬롯 위치에 적용한다.
 - 저장된 좌표가 없는 category는 서버 기본 좌표로 보정한다.
 - 프론트는 같은 category 노드가 여러 개면 저장 좌표를 기준점으로 삼고 겹침 방지 오프셋을 적용할 수 있다.
 

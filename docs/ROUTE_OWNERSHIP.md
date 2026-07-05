@@ -87,6 +87,7 @@ MVP 기준 결정값:
 Auth 화면과 Auth/User API 구현 주 owner는 1번이다. 5번은 `apps/web/src/lib/api.ts`, `RequireAdmin`, admin guard, security allowlist, migration 순서 관점에서 협업한다.
 
 관리자 관계도 배치 API `GET/PUT/DELETE /api/admin/build-graph-layouts/default`는 견적 관계도 기능 owner인 1번이 좌표 계약과 저장 형식을 담당하고, 5번은 `/admin` shell, admin guard, security allowlist, Flyway migration 번호/순서를 검토한다.
+셀프 견적 조립 보드 슬롯 배치 API `GET /api/slot-board-layouts/default`, `GET/PUT/DELETE /api/admin/slot-board-layouts/default`는 1번이 layout 저장 계약을 담당하고, 2번은 `/self-quote` 슬롯 보드 적용을 담당하며, 5번은 admin shell/guard와 보안 allowlist를 검토한다.
 
 ### 2번: Parts/Price/Tool
 
@@ -162,7 +163,7 @@ XGBoost reranker는 Build Chat에서 shadow scoring만 수행하고, 홈 하단 
 | `/builds/:buildId` | 1번 | 2번, 3번 | `GET /api/builds/{id}`, `GET /api/rag/evidence/{id}` |
 | `/builds/:buildId/change-part` | 1번 | 2번 | `POST /api/builds/{id}/change-part`, `GET /api/parts` |
 | `/my/quotes` | 1번 | 2번 | `GET /api/builds/history`, `GET /api/price-alerts`, `POST /api/price-alerts` |
-| `/self-quote` | 2번 | 1번, 5번 | `GET /api/parts`, `POST /api/parts/compatible-candidates`, `GET /api/parts/{id}/price-history`, `GET /api/quote-drafts/current`, `POST /api/build-graphs/resolve`, `PUT /api/quote-drafts/current/apply-ai-build`, `PUT/PATCH/DELETE /api/quote-drafts/current/items/{partId}`, 5개 Tool API |
+| `/self-quote` | 2번 | 1번, 5번 | `GET /api/parts`, `POST /api/parts/compatible-candidates`, `GET /api/parts/{id}/price-history`, `GET /api/quote-drafts/current`, `GET /api/slot-board-layouts/default`, `POST /api/build-graphs/resolve`, `PUT /api/quote-drafts/current/apply-ai-build`, `PUT/PATCH/DELETE /api/quote-drafts/current/items/{partId}`, 5개 Tool API |
 | `/checkout` | 2번 | 1번, 5번 | `GET /api/quote-drafts/current` |
 | `/checkout/complete` | 2번 | 1번, 5번 | 프론트 `sessionStorage` 데모 상태 |
 | `/parts/:partId` | 2번 | 5번 | `GET /api/parts/{id}`, `PUT /api/quote-drafts/current/items/{partId}` |
@@ -203,6 +204,8 @@ XGBoost reranker는 Build Chat에서 shadow scoring만 수행하고, 홈 하단 
 | `POST /api/builds/recommend` | 1번 | 2번, 3번 |
 | `POST /api/ai/build-chat` | 3번 | 1번, 2번 |
 | `POST /api/build-graphs/resolve` | 1번 | 2번, 3번 |
+| `GET /api/slot-board-layouts/default` | 1번/2번 협업 | 5번 |
+| `GET/PUT/DELETE /api/admin/slot-board-layouts/default` | 1번/2번 협업 | 5번 |
 | `GET /api/builds/{id}` | 1번 | 2번, 3번 |
 | `GET /api/builds/history` | 1번 | - |
 | `POST /api/builds/{id}/change-part` | 1번 | 2번 |

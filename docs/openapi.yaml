@@ -664,6 +664,68 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/BuildGraphLayoutDto"
+  /api/admin/slot-board-layouts/default:
+    get:
+      summary: 기본 셀프 견적 조립 보드 배치 조회
+      description: 관리자 화면에서 고정한 category 기준 조립 보드 슬롯 좌표를 조회한다. 저장값이 없으면 기본 좌표를 반환한다.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: 조립 보드 슬롯 배치
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SlotBoardLayoutDto"
+    put:
+      summary: 기본 셀프 견적 조립 보드 배치 저장
+      description: 관리자 화면에서 드래그로 조정한 category 기준 조립 보드 슬롯 좌표를 저장한다.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SlotBoardLayoutSaveRequest"
+      responses:
+        "200":
+          description: 저장된 조립 보드 슬롯 배치
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SlotBoardLayoutDto"
+        "400":
+          description: 슬롯 좌표 request validation 실패
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      summary: 기본 셀프 견적 조립 보드 배치 초기화
+      description: 저장된 조립 보드 슬롯 배치를 삭제하고 기본 좌표로 되돌린다.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: 초기화된 조립 보드 슬롯 배치
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SlotBoardLayoutDto"
+  /api/slot-board-layouts/default:
+    get:
+      summary: 셀프 견적 조립 보드 배치 조회
+      description: 사용자 셀프 견적 화면에 적용할 category 기준 조립 보드 슬롯 좌표를 조회한다.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: 조립 보드 슬롯 배치
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SlotBoardLayoutDto"
   /api/build-graphs/resolve:
     post:
       summary: Build 관계 그래프 계산
@@ -3784,6 +3846,63 @@ components:
           type: integer
           minimum: 0
           maximum: 2400
+    SlotBoardLayoutSaveRequest:
+      type: object
+      required: [positions]
+      properties:
+        positions:
+          type: object
+          additionalProperties:
+            $ref: "#/components/schemas/SlotBoardLayoutPositionDto"
+          example:
+            CPU:
+              x: 14
+              y: 32
+              width: 17
+              height: 17
+            GPU:
+              x: 8
+              y: 64
+              width: 82
+              height: 13
+    SlotBoardLayoutDto:
+      type: object
+      required: [layoutKey, source, positions]
+      properties:
+        layoutKey:
+          type: string
+          example: SLOT_BOARD_DEFAULT
+        source:
+          type: string
+          enum: [DEFAULT, SAVED]
+        positions:
+          type: object
+          additionalProperties:
+            $ref: "#/components/schemas/SlotBoardLayoutPositionDto"
+        updatedAt:
+          type: string
+          nullable: true
+          example: "2026-07-05T00:00:00Z"
+    SlotBoardLayoutPositionDto:
+      type: object
+      required: [x, y, width, height]
+      properties:
+        x:
+          type: number
+          minimum: 0
+          maximum: 100
+        y:
+          type: number
+          minimum: 0
+          maximum: 100
+        width:
+          type: number
+          exclusiveMinimum: 0
+          maximum: 100
+        height:
+          type: number
+          exclusiveMinimum: 0
+          maximum: 100
     BuildGraphEdgeDto:
       type: object
       required: [id, source, target, type, status, label, summary]

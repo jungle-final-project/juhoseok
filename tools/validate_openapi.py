@@ -34,6 +34,7 @@ REQUIRED_PATHS = [
     "/api/builds/{id}/change-part",
     "/api/ai/build-chat",
     "/api/build-graphs/resolve",
+    "/api/slot-board-layouts/default",
     "/api/parts",
     "/api/parts/{id}",
     "/api/quote-drafts/current/apply-ai-build",
@@ -53,6 +54,7 @@ REQUIRED_PATHS = [
     "/api/admin/dashboard",
     "/api/admin/audit-logs/recent",
     "/api/admin/build-graph-layouts/default",
+    "/api/admin/slot-board-layouts/default",
     "/api/admin/agent-sessions",
     "/api/admin/agent-sessions/{id}",
     "/api/admin/tool-invocations",
@@ -82,6 +84,7 @@ POST_JSON_REQUEST_SCHEMAS = {
 PUT_JSON_REQUEST_SCHEMAS = {
     "/api/quote-drafts/current/apply-ai-build": "AiBuildApplyRequest",
     "/api/admin/build-graph-layouts/default": "BuildGraphLayoutSaveRequest",
+    "/api/admin/slot-board-layouts/default": "SlotBoardLayoutSaveRequest",
 }
 
 REQUIRED_SCHEMAS = [
@@ -96,6 +99,9 @@ REQUIRED_SCHEMAS = [
     "QuoteDraftDto",
     "BuildGraphLayoutDto",
     "BuildGraphLayoutSaveRequest",
+    "SlotBoardLayoutDto",
+    "SlotBoardLayoutSaveRequest",
+    "SlotBoardLayoutPositionDto",
     "BuildGraphResolveRequest",
     "BuildGraphResolveResponse",
     "ToolCheckRequest",
