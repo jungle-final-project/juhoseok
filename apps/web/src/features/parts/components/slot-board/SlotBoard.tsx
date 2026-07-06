@@ -127,7 +127,7 @@ function BoardSlot({
 
   return (
     <div
-      data-testid={`slot-${slot.category}`}
+      data-testid={`board-slot-${slot.category}`}
       data-selected={isSelected ? 'true' : 'false'}
       data-status={slotStatus}
       data-flash={isFlashing ? 'true' : 'false'}
@@ -138,7 +138,7 @@ function BoardSlot({
     >
       <button
         type="button"
-        aria-label={`${slot.label} 슬롯 열기`}
+        aria-label={`관계도에서 ${slot.label} 열기`}
         aria-pressed={isSelected}
         onClick={onSelect}
         className="absolute inset-0 z-0 h-full w-full rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue"
@@ -229,7 +229,7 @@ function BoardHardwareLabels() {
 
 // 장착/교체로 슬롯 구성이 바뀌면 잠깐 flash 상태를 켠다. 애니메이션 자체는 CSS가 담당하고
 // prefers-reduced-motion에서는 CSS에서 꺼진다.
-function useAttachFlash(items: QuoteDraftItem[]) {
+export function useAttachFlash(items: QuoteDraftItem[]) {
   const signature = items.map((item) => `${item.partId}:${item.quantity}`).join('|');
   const previousSignature = useRef<string | null>(null);
   const [isFlashing, setIsFlashing] = useState(false);
@@ -409,7 +409,7 @@ function slotPositionsFromGraph(graph?: BuildGraphResolveResponse) {
   return positions;
 }
 
-function partStatusByCategory(graph?: BuildGraphResolveResponse) {
+export function partStatusByCategory(graph?: BuildGraphResolveResponse) {
   const statusMap = new Map<string, 'PASS' | 'WARN' | 'FAIL'>();
   graph?.nodes.forEach((node) => {
     if (node.type === 'PART' && node.category) {
@@ -437,7 +437,7 @@ function itemStickCount(item: QuoteDraftItem): number {
   return item.quantity * (Number.isFinite(moduleCount) && moduleCount >= 1 ? moduleCount : 1);
 }
 
-function MiniSlotRow({ slot, items }: { slot: SlotConfig; items: QuoteDraftItem[] }) {
+export function MiniSlotRow({ slot, items }: { slot: SlotConfig; items: QuoteDraftItem[] }) {
   const total = slot.miniSlots ?? 0;
   const fillCount = slot.miniFillBy === 'quantity'
     ? items.reduce((sum, item) => sum + itemStickCount(item), 0)

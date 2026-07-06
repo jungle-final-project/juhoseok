@@ -211,7 +211,7 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
-test('renders 8 empty slots on the slot board without the legacy list workspace', async ({ page }) => {
+test('renders 8 empty categories on the buy list without the legacy list workspace', async ({ page }) => {
   await loginAsUser(page);
 
   await page.route('**/api/quote-drafts/current**', async (route) => {
@@ -223,15 +223,27 @@ test('renders 8 empty slots on the slot board without the legacy list workspace'
 
   await page.goto('/self-quote');
 
-  await expect(page.getByRole('heading', { name: '셀프 견적 · 구성 관계도' })).toBeVisible();
-  const board = page.getByTestId('slot-board');
-  await expect(board).toBeVisible();
+  await expect(page.getByRole('heading', { name: '셀프 견적', exact: true })).toBeVisible();
+  const list = page.getByTestId('buy-list');
+  await expect(list).toBeVisible();
   for (const category of ['CPU', 'MOTHERBOARD', 'RAM', 'GPU', 'STORAGE', 'PSU', 'CASE', 'COOLER']) {
     await expect(page.getByTestId(`slot-${category}`)).toBeVisible();
   }
-  await expect(board.getByText('+ 부품 선택')).toHaveCount(8);
+  await expect(list.getByText('+ 부품 선택')).toHaveCount(8);
   await expect(page.getByTestId('slot-CPU').locator('img')).toHaveAttribute('src', '/slot-board/parts/cpu.svg');
   await expect(page.getByTestId('slot-STORAGE').locator('img')).toHaveAttribute('src', '/slot-board/parts/ssd.svg');
+
+  // 위저드: 첫 빈 칸(CPU)만 다음 단계로 강조된다.
+  await expect(page.getByTestId('slot-CPU').getByText('다음 단계')).toBeVisible();
+  await expect(page.getByTestId('slot-GPU').getByText('다음 단계')).toHaveCount(0);
+
+  // AI 진입점: 빈 견적에서는 예산·용도 대화 유도 버튼을 보여준다.
+  await expect(page.getByTestId('buy-list-ai-fill')).toContainText('AI에게 예산·용도 말하기');
+
+  // 관계도는 보조 시각화: 기본은 접혀 있고 토글로 펼친다.
+  await expect(page.getByTestId('slot-board')).toHaveCount(0);
+  await page.getByTestId('slot-board-toggle').click();
+  await expect(page.getByTestId('slot-board')).toBeVisible();
 
   const statusBar = page.getByTestId('slot-status-bar');
   await expect(statusBar.getByText('장착 0/8')).toBeVisible();
@@ -358,13 +370,14 @@ test('renders the slot board as a motherboard-style dependency diagram with moun
   });
 
   await page.goto('/self-quote');
+  await page.getByTestId('slot-board-toggle').click();
 
   const board = page.getByTestId('slot-board');
   await expect(page.getByText('메인보드 구성도 (의존성 그래프)')).toBeVisible();
   await expect(board).toHaveAttribute('data-visual-mode', 'motherboard');
   await expect(page.getByTestId('slot-board-motherboard-art')).toBeVisible();
 
-  const gpuSlot = page.getByTestId('slot-GPU');
+  const gpuSlot = page.getByTestId('board-slot-GPU');
   await expect(gpuSlot.getByTestId('slot-part-image')).toHaveAttribute('src', 'https://example.test/visual-gpu.png');
   await expect(gpuSlot).toContainText('NVIDIA GeForce RTX 4070 Ti SUPER');
   await expect(gpuSlot).toContainText('PCIe x16 4.0');
@@ -404,10 +417,11 @@ test('applies saved admin slot positions from the graph response when they use s
   });
 
   await page.goto('/self-quote');
+  await page.getByTestId('slot-board-toggle').click();
 
-  await expect(page.getByTestId('slot-GPU')).toHaveAttribute('style', /--sx:\s*54%;\s*--sy:\s*8%/);
-  await expect(page.getByTestId('slot-PSU')).toHaveAttribute('style', /--sx:\s*8%;\s*--sy:\s*64%/);
-  await expect(page.getByTestId('slot-CPU')).toHaveAttribute('style', /--sx:\s*9%;\s*--sy:\s*6%/);
+  await expect(page.getByTestId('board-slot-GPU')).toHaveAttribute('style', /--sx:\s*54%;\s*--sy:\s*8%/);
+  await expect(page.getByTestId('board-slot-PSU')).toHaveAttribute('style', /--sx:\s*8%;\s*--sy:\s*64%/);
+  await expect(page.getByTestId('board-slot-CPU')).toHaveAttribute('style', /--sx:\s*9%;\s*--sy:\s*6%/);
 });
 
 test('shows graph edge labels on the fallback topology relationships', async ({ page }) => {
@@ -450,6 +464,7 @@ test('shows graph edge labels on the fallback topology relationships', async ({ 
   });
 
   await page.goto('/self-quote');
+  await page.getByTestId('slot-board-toggle').click();
 
   const edges = page.getByTestId('slot-board-edges');
   await expect(edges).toBeVisible();
@@ -478,6 +493,7 @@ test('keeps fallback topology edges when the graph api fails', async ({ page }) 
   });
 
   await page.goto('/self-quote');
+  await page.getByTestId('slot-board-toggle').click();
 
   // graph API가 실패해도 슬롯 보드와 기본 topology 관계선은 항상 렌더링된다.
   await expect(page.getByTestId('slot-board')).toBeVisible();
@@ -546,7 +562,8 @@ test('highlights WARN and FAIL slots with edges and blocks purchase on FAIL', as
   await expect(psuSlot).toHaveAttribute('data-status', 'WARN');
   await expect(psuSlot.getByText('간섭 주의')).toBeVisible();
 
-  // 문제 관계선 강조
+  // 문제 관계선 강조 (관계도는 보조 시각화라 토글로 펼쳐 확인한다)
+  await page.getByTestId('slot-board-toggle').click();
   const failEdge = page.getByTestId('slot-edge-GPU-PSU');
   await expect(failEdge).toHaveAttribute('data-status', 'FAIL');
   await expect(failEdge).toHaveText('전력 150W 부족');
@@ -596,6 +613,7 @@ test('marks fallback topology edges as pending while a related slot is empty', a
   });
 
   await page.goto('/self-quote');
+  await page.getByTestId('slot-board-toggle').click();
 
   await expect(page.getByTestId('slot-edge-CPU-MOTHERBOARD')).toHaveAttribute('data-status', 'PENDING');
   await expect(page.getByTestId('slot-edge-GPU-PSU')).toHaveAttribute('data-status', 'PENDING');
@@ -689,9 +707,10 @@ test('opens the candidate panel from a slot and requests QUOTE_DRAFT_CURRENT com
   await expect(panel.getByText('간섭 GPU 후보')).toBeVisible();
   await expect(panel.getByText('간섭 주의')).toBeVisible();
   await expect(panel.getByRole('button', { name: '간섭 GPU 후보 담기' })).toBeEnabled();
-  // FAIL 후보는 숨기고 개수 없이 문구만 노출한다.
-  await expect(panel.getByText('실패 GPU 후보')).toHaveCount(0);
-  await expect(panel.getByText('안 맞는 후보는 숨김')).toBeVisible();
+  // FAIL 후보도 숨기지 않고 빨간 표시 + 사유와 함께 보여준다.
+  await expect(panel.getByText('실패 GPU 후보')).toBeVisible();
+  await expect(panel.getByText('안 맞음')).toBeVisible();
+  await expect(panel.getByText('파워 용량이 부족합니다.')).toBeVisible();
 
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('slot-candidate-panel')).toHaveCount(0);
@@ -736,36 +755,127 @@ test('adds a candidate part into an empty slot from the panel', async ({ page })
   await expect(page.getByTestId('slot-status-bar').getByText('미장착 슬롯 7개가 있습니다')).toBeVisible();
 });
 
-test('fetches the next candidate page automatically when a whole page is hidden as FAIL', async ({ page }) => {
+test('requires an inline confirm before attaching a FAIL candidate', async ({ page }) => {
   await loginAsUser(page);
-  const requestedPages: string[] = [];
+  const putRequests: string[] = [];
+  let draft: unknown = emptyDraft;
+
+  await page.route('**/api/quote-drafts/current**', async (route) => {
+    const url = new URL(route.request().url());
+    if (route.request().method() === 'PUT') {
+      const partId = url.pathname.split('/').pop() ?? '';
+      putRequests.push(partId);
+      draft = {
+        ...emptyDraft,
+        items: [draftItem(partId, 'PSU', '실패 파워 후보', 100000)],
+        totalPrice: 100000,
+        itemCount: 1
+      };
+    }
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(draft) });
+  });
+  await page.route('**/api/parts**', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        items: [
+          candidatePart('part-psu-fail', 'PSU', '실패 파워 후보', {
+            compatibility: { status: 'FAIL', statusLabel: '안 맞음', summary: '용량이 부족합니다.' }
+          })
+        ],
+        page: 0,
+        size: 20,
+        total: 1
+      })
+    });
+  });
+
+  await page.goto('/self-quote?category=PSU');
+
+  const panel = page.getByTestId('slot-candidate-panel');
+  await expect(panel.getByText('실패 파워 후보')).toBeVisible();
+  await expect(panel.getByText('용량이 부족합니다.')).toBeVisible();
+
+  // 담기를 누르면 바로 담기지 않고 확인 안내가 먼저 나온다.
+  await panel.getByRole('button', { name: '실패 파워 후보 담기' }).click();
+  await expect(panel.getByText(/현재 견적과 맞지 않는 부품이에요/)).toBeVisible();
+  expect(putRequests).toEqual([]);
+
+  // 담지 않기를 누르면 확인 안내만 닫힌다.
+  await panel.getByRole('button', { name: '실패 파워 후보 담지 않기' }).click();
+  await expect(panel.getByText(/현재 견적과 맞지 않는 부품이에요/)).toHaveCount(0);
+  expect(putRequests).toEqual([]);
+
+  // 그래도 담기를 누르면 실제로 담긴다.
+  await panel.getByRole('button', { name: '실패 파워 후보 담기' }).click();
+  await panel.getByRole('button', { name: '실패 파워 후보 그래도 담기' }).click();
+  await expect.poll(() => putRequests).toEqual(['part-psu-fail']);
+  await expect(page.getByTestId('slot-PSU')).toContainText('실패 파워 후보');
+});
+
+test('searches candidates with the panel search input', async ({ page }) => {
+  await loginAsUser(page);
+  const queries: Array<string | null> = [];
 
   await page.route('**/api/quote-drafts/current**', async (route) => {
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(emptyDraft) });
   });
   await page.route('**/api/parts**', async (route) => {
     const url = new URL(route.request().url());
-    const pageParam = url.searchParams.get('page') ?? '0';
-    requestedPages.push(pageParam);
-    const items = pageParam === '0'
-      ? Array.from({ length: 20 }, (_, index) => candidatePart(`part-psu-fail-${index}`, 'PSU', `실패 파워 ${index + 1}`, {
-          compatibility: { status: 'FAIL', statusLabel: '안 맞음', summary: '용량 부족' }
-        }))
-      : [candidatePart('part-psu-pass', 'PSU', '통과 파워 후보')];
+    queries.push(url.searchParams.get('q'));
+    const isSearch = url.searchParams.get('q') === '4070';
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ items, page: Number.parseInt(pageParam, 10), size: 20, total: 21 })
+      body: JSON.stringify({
+        items: isSearch ? [candidatePart('part-gpu-search', 'GPU', '검색된 RTX 4070 후보')] : [candidatePart('part-gpu-base', 'GPU', '기본 GPU 후보')],
+        page: 0,
+        size: 20,
+        total: 1
+      })
     });
   });
 
-  await page.goto('/self-quote?category=PSU');
+  await page.goto('/self-quote?category=GPU');
 
-  await expect.poll(() => requestedPages).toContain('1');
   const panel = page.getByTestId('slot-candidate-panel');
-  await expect(panel.getByText('통과 파워 후보')).toBeVisible();
-  await expect(panel.getByText(/실패 파워/)).toHaveCount(0);
-  await expect(panel.getByText('안 맞는 후보는 숨김')).toBeVisible();
+  await expect(panel.getByText('기본 GPU 후보')).toBeVisible();
+
+  await panel.getByPlaceholder('부품명·제조사 검색').fill('4070');
+  await expect.poll(() => queries).toContain('4070');
+  await expect(panel.getByText('검색된 RTX 4070 후보')).toBeVisible();
+  await expect(panel.getByText('기본 GPU 후보')).toHaveCount(0);
+});
+
+test('moves the next-step highlight to the first empty category and offers AI fill', async ({ page }) => {
+  await loginAsUser(page);
+
+  await page.route('**/api/quote-drafts/current**', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        ...emptyDraft,
+        items: [draftItem('part-cpu-wizard', 'CPU', '위저드 CPU', 420000)],
+        totalPrice: 420000,
+        itemCount: 1
+      })
+    });
+  });
+  await page.route('**/api/parts**', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items: [], page: 0, size: 20, total: 0 }) });
+  });
+
+  await page.goto('/self-quote');
+
+  // CPU가 채워졌으니 다음 단계는 GPU다.
+  await expect(page.getByTestId('slot-CPU')).toContainText('위저드 CPU');
+  await expect(page.getByTestId('slot-CPU').getByText('다음 단계')).toHaveCount(0);
+  await expect(page.getByTestId('slot-GPU').getByText('다음 단계')).toBeVisible();
+
+  // 일부만 채워진 상태에서는 남은 부품을 AI로 채우는 진입점을 보여준다.
+  await expect(page.getByTestId('buy-list-ai-fill')).toContainText('남은 부품 7개 AI로 채우기');
 });
 
 test('loads more candidates in 20 item pages from the panel', async ({ page }) => {
@@ -1117,7 +1227,7 @@ test('keeps the slot board usable on mobile width with a bottom sheet panel', as
 
   await page.goto('/self-quote');
 
-  await expect(page.getByTestId('slot-board')).toBeVisible();
+  await expect(page.getByTestId('buy-list')).toBeVisible();
   await expect(page.getByTestId('slot-GPU')).toContainText('모바일 RTX 테스트');
   await expect(page.getByTestId('slot-status-bar')).toBeVisible();
 
@@ -1544,7 +1654,7 @@ test('shows selected AI build separately from the slot board and marks duplicate
   await expect(aiPanel.getByText('최초 AI 조합: 1,310,000원')).toBeVisible();
   await expect(aiPanel.getByText('담김', { exact: true })).toBeVisible();
   await expect(aiPanel.getByText('미반영', { exact: true })).toBeVisible();
-  await expect(page.getByRole('heading', { name: '셀프 견적 · 구성 관계도' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '셀프 견적', exact: true })).toBeVisible();
   await expect(page.getByText('견적 합계', { exact: true })).toBeVisible();
 });
 

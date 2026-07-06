@@ -39,7 +39,7 @@ cd apps/api && ./gradlew test --tests "com.buildgraph.prototype.user.UserControl
 # Self Quote SlotBoard Rules
 
 ## Scope
-- `/self-quote` is being migrated to a slot-board-only estimate relationship board.
+- `/self-quote` is a **list-first** estimate page (2026-07 데모 피드백 반영): the primary interface is the wizard-ordered buy list (`BuyList`), and the topology slot board is a secondary, collapsed-by-default visualization.
 - Implement P0~P5, but work phase-by-phase: P0, P1, P2, P3, P4, P5.
 - Do not jump ahead without completing tests for the current phase.
 
@@ -50,7 +50,7 @@ cd apps/api && ./gradlew test --tests "com.buildgraph.prototype.user.UserControl
 - Do not change DB schema or migrations.
 - Do not introduce new dependencies unless explicitly approved.
 - Do not modify Home, My Quotes, Build detail, or other `BuildDependencyGraph` consumers.
-- `/self-quote` must not render the old node graph or old list/cart workspace.
+- `/self-quote` must not render the old node graph (`graph-flow-canvas`) or the old list/cart workspace. The new `BuyList` category checklist is the sanctioned list UI and is not the legacy workspace.
 - Preserve the old PC category / full parts list / quote cart JSX as `LegacySelfQuoteListSections`, but do not render it.
 
 ## Design direction
@@ -82,8 +82,7 @@ cd apps/api && ./gradlew test --tests "com.buildgraph.prototype.user.UserControl
 - Reuse existing `GET /api/parts`.
 - Include `compatibilitySource=QUOTE_DRAFT_CURRENT`.
 - Load candidates in 20 item pages.
-- Show PASS/WARN only.
-- Hide FAIL candidates and show only `안 맞는 후보는 숨김`.
+- Show PASS/WARN/FAIL all (2026-07 데모 피드백 반영): FAIL candidates are visible with a red `안 맞음` badge + reason, and attaching one requires an inline confirm step.
 - WARN candidates are selectable and keep `간섭 주의`.
 
 ## Graph validation

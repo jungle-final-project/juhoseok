@@ -1,5 +1,5 @@
 import { useInfiniteQuery } from '@tanstack/react-query';
-import { X } from 'lucide-react';
+import { Search, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { partImageUrl, partShortSpec, specRows } from '../../partDisplay';
 import { listParts } from '../../partsApi';
@@ -32,16 +32,27 @@ export function SlotCandidatePanel({
 }: SlotCandidatePanelProps) {
   const [sort, setSort] = useState<PartSearchParams['sort']>('price_asc');
   const [replaceTargetId, setReplaceTargetId] = useState<string | null>(null);
+  const [searchInput, setSearchInput] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
+  // 안 맞는(FAIL) 후보는 바로 담지 않고 한 번 확인을 거친다.
+  const [failConfirmId, setFailConfirmId] = useState<string | null>(null);
   const isMulti = isMultiItemCategory(slot.category);
   const selectedPartIds = new Set(draftItems.map((item) => item.partId));
 
+  // 입력 중 매 글자마다 API를 부르지 않도록 300ms 디바운스한다.
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSearchQuery(searchInput.trim()), 300);
+    return () => window.clearTimeout(timer);
+  }, [searchInput]);
+
   const { data, isLoading, isError, isFetchingNextPage, hasNextPage, fetchNextPage } = useInfiniteQuery({
-    queryKey: ['parts', 'slot-candidates', slot.category, sort],
+    queryKey: ['parts', 'slot-candidates', slot.category, sort, searchQuery],
     queryFn: ({ pageParam }) => listParts({
       category: slot.category,
       page: pageParam,
       size: CANDIDATE_PAGE_SIZE,
       sort,
+      q: searchQuery || undefined,
       compatibilitySource: 'QUOTE_DRAFT_CURRENT'
     }),
     initialPageParam: 0,
@@ -49,22 +60,8 @@ export function SlotCandidatePanel({
   });
 
   const pages = useMemo(() => data?.pages ?? [], [data]);
-  const visibleParts = useMemo(
-    () => pages.flatMap((page) => page.items).filter((part) => part.compatibility?.status !== 'FAIL'),
-    [pages]
-  );
-
-  // 마지막으로 받은 페이지가 전부 FAIL로 숨겨졌다면 다음 페이지를 이어서 불러온다.
-  useEffect(() => {
-    if (pages.length === 0 || isFetchingNextPage || !hasNextPage) {
-      return;
-    }
-    const lastPage = pages[pages.length - 1];
-    const lastVisible = lastPage.items.filter((part) => part.compatibility?.status !== 'FAIL');
-    if (lastVisible.length === 0) {
-      void fetchNextPage();
-    }
-  }, [pages, isFetchingNextPage, hasNextPage, fetchNextPage]);
+  // FAIL 후보도 숨기지 않고 보여준다. 대신 빨간 표시 + 담기 전 확인으로 안내한다.
+  const visibleParts = useMemo(() => pages.flatMap((page) => page.items), [pages]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -112,7 +109,7 @@ export function SlotCandidatePanel({
       <div className="flex items-start justify-between gap-3 border-b border-commerce-line px-4 py-3">
         <div className="min-w-0">
           <h2 className="text-base font-black text-commerce-ink">{slot.label} 부품 목록</h2>
-          <p className="mt-0.5 text-[11px] font-bold text-slate-500">안 맞는 후보는 숨김 · 현재 견적 기준 호환 후보</p>
+          <p className="mt-0.5 text-[11px] font-bold text-slate-500">현재 견적 기준 호환 상태 표시 · 안 맞는 부품은 빨간색</p>
         </div>
         <div className="flex items-center gap-2">
           <label className="flex items-center rounded-md border border-commerce-line bg-white px-2 py-1">
@@ -137,6 +134,21 @@ export function SlotCandidatePanel({
             <X size={15} />
           </button>
         </div>
+      </div>
+
+      {/* 후보 검색 */}
+      <div className="shrink-0 border-b border-commerce-line px-4 py-2">
+        <label className="flex items-center gap-2 rounded-md border border-commerce-line bg-white px-2.5 py-1.5 focus-within:border-brand-blue">
+          <Search size={13} aria-hidden="true" className="shrink-0 text-slate-500" />
+          <span className="sr-only">{slot.label} 후보 검색</span>
+          <input
+            type="search"
+            value={searchInput}
+            onChange={(event) => setSearchInput(event.target.value)}
+            placeholder="부품명·제조사 검색"
+            className="w-full bg-transparent text-xs font-bold text-commerce-ink outline-none placeholder:text-slate-500"
+          />
+        </label>
       </div>
 
       {draftItems.length > 0 ? (
@@ -212,46 +224,90 @@ export function SlotCandidatePanel({
         <div className="space-y-2">
           {visibleParts.map((part) => {
             const isSelected = selectedPartIds.has(part.id);
+            const isFail = part.compatibility?.status === 'FAIL';
+            const isFailConfirming = failConfirmId === part.id;
             const actionLabel = replaceTarget
               ? `${part.name}(으)로 교체`
               : isMulti || draftItems.length === 0
                 ? `${part.name} 담기`
                 : `${part.name} 교체`;
             const actionText = replaceTarget ? '이걸로 교체' : isMulti || draftItems.length === 0 ? '담기' : '교체';
+            const attach = () => (replaceTarget ? onReplacePart(replaceTarget.partId, part) : onAddPart(part));
             return (
-              <article key={part.id} className="flex items-center gap-3 rounded-md border border-commerce-line bg-white p-2.5">
-                <img
-                  src={partImageUrl(part)}
-                  alt={`${part.name} 제품 사진`}
-                  className="h-12 w-12 shrink-0 rounded-md border border-commerce-line bg-slate-100 object-cover"
-                />
-                <div className="min-w-0 flex-1 text-xs">
-                  <div className="line-clamp-2 font-black leading-4 text-commerce-ink">{part.name}</div>
-                  <div className="mt-0.5 text-[11px] text-slate-500">
-                    {part.manufacturer ?? '-'}
-                    {part.externalOffer?.supplierName ? ` · ${part.externalOffer.supplierName}` : ''}
-                  </div>
-                  <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                    <span className="font-black text-commerce-ink">{part.price.toLocaleString()}원</span>
-                    {part.compatibility?.status === 'WARN' ? (
-                      <span className="rounded border border-amber-100 bg-amber-50 px-1.5 py-0.5 text-[10px] font-black text-amber-700">간섭 주의</span>
+              <article
+                key={part.id}
+                data-status={part.compatibility?.status ?? 'PASS'}
+                className={`rounded-md border p-2.5 ${isFail ? 'border-red-200 bg-red-50/40' : 'border-commerce-line bg-white'}`}
+              >
+                <div className="flex items-center gap-3">
+                  <img
+                    src={partImageUrl(part)}
+                    alt={`${part.name} 제품 사진`}
+                    className="h-12 w-12 shrink-0 rounded-md border border-commerce-line bg-slate-100 object-cover"
+                  />
+                  <div className="min-w-0 flex-1 text-xs">
+                    <div className="line-clamp-2 font-black leading-4 text-commerce-ink">{part.name}</div>
+                    <div className="mt-0.5 text-[11px] text-slate-500">
+                      {part.manufacturer ?? '-'}
+                      {part.externalOffer?.supplierName ? ` · ${part.externalOffer.supplierName}` : ''}
+                    </div>
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                      <span className="font-black text-commerce-ink">{part.price.toLocaleString()}원</span>
+                      {isFail ? (
+                        <span className="rounded border border-red-200 bg-red-50 px-1.5 py-0.5 text-[10px] font-black text-red-700">안 맞음</span>
+                      ) : part.compatibility?.status === 'WARN' ? (
+                        <span className="rounded border border-amber-100 bg-amber-50 px-1.5 py-0.5 text-[10px] font-black text-amber-700">간섭 주의</span>
+                      ) : null}
+                    </div>
+                    {isFail && part.compatibility?.summary ? (
+                      <div className="mt-0.5 line-clamp-1 text-[10px] font-bold text-red-600">{part.compatibility.summary}</div>
+                    ) : part.compatibility?.status === 'WARN' && part.compatibility.summary ? (
+                      <div className="mt-0.5 line-clamp-1 text-[10px] text-slate-500">{part.compatibility.summary}</div>
                     ) : null}
                   </div>
-                  {part.compatibility?.status === 'WARN' && part.compatibility.summary ? (
-                    <div className="mt-0.5 line-clamp-1 text-[10px] text-slate-500">{part.compatibility.summary}</div>
-                  ) : null}
+                  <button
+                    type="button"
+                    aria-label={actionLabel}
+                    disabled={isMutating || isSelected}
+                    onClick={() => (isFail ? setFailConfirmId(part.id) : attach())}
+                    className={`shrink-0 rounded-md px-2.5 py-2 text-xs font-black transition disabled:cursor-not-allowed disabled:opacity-60 ${
+                      isSelected
+                        ? 'border border-commerce-line bg-slate-50 text-slate-400'
+                        : isFail
+                          ? 'border border-red-300 bg-white text-red-600 hover:bg-red-50'
+                          : 'bg-commerce-ink text-white hover:bg-slate-700'
+                    }`}
+                  >
+                    {isSelected ? '장착됨' : actionText}
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  aria-label={actionLabel}
-                  disabled={isMutating || isSelected}
-                  onClick={() => replaceTarget ? onReplacePart(replaceTarget.partId, part) : onAddPart(part)}
-                  className={`shrink-0 rounded-md px-2.5 py-2 text-xs font-black transition disabled:cursor-not-allowed disabled:opacity-60 ${
-                    isSelected ? 'border border-commerce-line bg-slate-50 text-slate-400' : 'bg-commerce-ink text-white hover:bg-slate-700'
-                  }`}
-                >
-                  {isSelected ? '장착됨' : actionText}
-                </button>
+                {isFailConfirming && !isSelected ? (
+                  <div className="mt-2 rounded-md border border-red-200 bg-red-50 p-2.5 text-[11px] font-bold leading-4 text-red-700">
+                    현재 견적과 맞지 않는 부품이에요. 그래도 담으면 관련 부품에 빨간 표시가 생깁니다.
+                    <div className="mt-2 flex gap-1.5">
+                      <button
+                        type="button"
+                        aria-label={`${part.name} 그래도 담기`}
+                        disabled={isMutating}
+                        onClick={() => {
+                          setFailConfirmId(null);
+                          attach();
+                        }}
+                        className="rounded-md bg-red-600 px-2.5 py-1.5 font-black text-white transition hover:bg-red-700 disabled:cursor-wait disabled:opacity-60"
+                      >
+                        그래도 담기
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`${part.name} 담지 않기`}
+                        onClick={() => setFailConfirmId(null)}
+                        className="rounded-md border border-red-200 bg-white px-2.5 py-1.5 font-black text-red-600 transition hover:border-red-400"
+                      >
+                        담지 않기
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
               </article>
             );
           })}
@@ -259,7 +315,7 @@ export function SlotCandidatePanel({
 
         {!isLoading && visibleParts.length === 0 && !hasNextPage ? (
           <div className="mt-2 rounded-md border border-dashed border-slate-300 p-4 text-center text-xs font-bold text-slate-500">
-            표시할 후보가 없습니다. 안 맞는 후보는 숨김 처리됩니다.
+            {searchQuery ? `'${searchQuery}' 검색 결과가 없습니다. 검색어를 바꿔보세요.` : '표시할 후보가 없습니다.'}
           </div>
         ) : null}
 

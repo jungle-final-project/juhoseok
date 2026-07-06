@@ -1,6 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bell, LayoutGrid, X } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { Bell, ChevronDown, LayoutGrid, ListChecks, Share2, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { Screen } from '../../../components/ui';
 import { AUTH_CHANGED_EVENT, getToken } from '../../../lib/api';
@@ -17,7 +17,8 @@ import {
   type AiSelectedBuild
 } from '../../quote/aiSelection';
 import { resolveBuildGraph, saveBuildFromChat } from '../../quote/quoteApi';
-import { SlotBoard } from '../components/slot-board/SlotBoard';
+import { BuyList } from '../components/slot-board/BuyList';
+import { SlotBoard, partStatusByCategory } from '../components/slot-board/SlotBoard';
 import { SlotCandidatePanel } from '../components/slot-board/SlotCandidatePanel';
 import { SlotStatusBar } from '../components/slot-board/SlotStatusBar';
 import { SLOT_CONFIGS, SLOT_COUNT, isSlotCategory, slotConfigFor } from '../components/slot-board/slotBoardConfig';
@@ -152,6 +153,8 @@ export function SelfQuotePage() {
 
   const isMutating = addMutation.isPending || deleteMutation.isPending || replaceMutation.isPending || quantityMutation.isPending;
   const hasCompatibilityFail = quoteHasCompatibilityFail(graphQuery.data, draftItems);
+  const statusByCategory = useMemo(() => partStatusByCategory(graphQuery.data), [graphQuery.data]);
+  const [isBoardOpen, setIsBoardOpen] = useState(false);
 
   const filledCount = SLOT_CONFIGS.filter((slot) => draftItems.some((item) => item.category === slot.category)).length;
   const warnCount = graphQuery.data
@@ -165,10 +168,12 @@ export function SelfQuotePage() {
     <Screen>
       <div className="space-y-4">
         {/* 페이지 헤더 */}
-        <div className="flex flex-wrap items-center gap-2">
-          <LayoutGrid size={15} className="text-brand-blue" />
-          <h1 className="text-base font-black tracking-tight text-commerce-ink">셀프 견적 · 구성 관계도</h1>
-          <span className="text-xs text-slate-400">슬롯을 눌러 후보를 확인하고 교체하세요</span>
+        <div>
+          <div className="flex items-center gap-2">
+            <ListChecks size={16} className="text-brand-blue" />
+            <h1 className="text-lg font-black tracking-tight text-commerce-ink">셀프 견적</h1>
+          </div>
+          <p className="mt-0.5 text-xs font-bold text-slate-500">사야 할 부품을 순서대로 담으면 견적이 완성됩니다</p>
         </div>
 
         {/* 상단 요약 지표 바 */}
@@ -178,7 +183,6 @@ export function SelfQuotePage() {
           slotCount={SLOT_COUNT}
           warnCount={warnCount}
           failCount={failCount}
-          storageItems={draftItems.filter((item) => item.category === 'STORAGE')}
           graphLoading={graphQuery.isLoading}
         />
 
@@ -194,16 +198,47 @@ export function SelfQuotePage() {
           />
         ) : null}
 
-        {/* 본문: 보드 + 우측 상세 패널 (우측 컬럼은 항상 유지) */}
+        {/* 본문: 사야 할 부품 목록(주) + 우측 상세 패널 (우측 컬럼은 항상 유지) */}
         <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_380px] lg:items-start">
-          <SlotBoard
-            items={draftItems}
-            selectedCategory={selectedCategory}
-            onSlotSelect={selectSlot}
-            onRemoveItem={removeItem}
-            isRemovePending={deleteMutation.isPending}
-            graph={graphQuery.data}
-          />
+          <div className="space-y-3">
+            <BuyList
+              items={draftItems}
+              selectedCategory={selectedCategory}
+              statusByCategory={statusByCategory}
+              isDraftLoading={hasToken && isQuoteDraftLoading}
+              onSlotSelect={selectSlot}
+              onRemoveItem={removeItem}
+              isRemovePending={deleteMutation.isPending}
+            />
+
+            {/* 관계도는 보조 시각화: 기본 접힘, 필요할 때만 펼쳐 본다 */}
+            <button
+              type="button"
+              data-testid="slot-board-toggle"
+              aria-expanded={isBoardOpen}
+              onClick={() => setIsBoardOpen((open) => !open)}
+              className="flex w-full items-center justify-between gap-2 rounded-lg border border-commerce-line bg-white px-4 py-2.5 text-xs font-black text-slate-600 transition hover:border-brand-blue hover:text-brand-blue"
+            >
+              <span className="flex items-center gap-1.5">
+                <Share2 size={14} />
+                부품 관계도 {isBoardOpen ? '접기' : '보기'}
+              </span>
+              <span className="flex items-center gap-1.5">
+                <span className="hidden text-[11px] font-bold text-slate-400 sm:block">부품끼리 어떻게 연결되는지 그림으로 확인</span>
+                <ChevronDown size={14} className={`transition-transform ${isBoardOpen ? 'rotate-180' : ''}`} />
+              </span>
+            </button>
+            {isBoardOpen ? (
+              <SlotBoard
+                items={draftItems}
+                selectedCategory={selectedCategory}
+                onSlotSelect={selectSlot}
+                onRemoveItem={removeItem}
+                isRemovePending={deleteMutation.isPending}
+                graph={graphQuery.data}
+              />
+            ) : null}
+          </div>
           {selectedSlot ? (
             <SlotCandidatePanel
               key={selectedSlot.category}
@@ -480,15 +515,15 @@ function SlotDetailPlaceholder({ onPick }: { onPick: (category: PartCategory) =>
     >
       <div className="border-b border-commerce-line px-4 py-3">
         <h2 className="text-base font-black text-commerce-ink">구성 상세 · 교체 후보</h2>
-        <p className="mt-0.5 text-[11px] font-bold text-slate-500">슬롯을 선택하면 현재 견적 기준 교체 후보를 보여줍니다.</p>
+        <p className="mt-0.5 text-[11px] font-bold text-slate-500">부품 칸을 선택하면 현재 견적 기준 교체 후보를 보여줍니다.</p>
       </div>
       <div className="space-y-3 p-4">
         <div className="rounded-md border border-dashed border-slate-300 bg-slate-50/60 p-4 text-center">
           <div className="mx-auto mb-2 flex h-10 w-10 items-center justify-center rounded-full bg-blue-50 text-brand-blue">
             <LayoutGrid size={18} />
           </div>
-          <p className="text-xs font-black text-slate-600">왼쪽 보드에서 슬롯을 눌러보세요</p>
-          <p className="mt-1 text-[11px] font-bold text-slate-400">부품 관계를 확인하고 교체 후보를 비교할 수 있습니다.</p>
+          <p className="text-xs font-black text-slate-600">왼쪽 목록에서 부품 칸을 눌러보세요</p>
+          <p className="mt-1 text-[11px] font-bold text-slate-400">현재 견적과 맞는 후보를 비교하고 바로 담을 수 있습니다.</p>
         </div>
         <div className="flex flex-wrap gap-1.5">
           {SLOT_CONFIGS.map((slot) => (
@@ -508,13 +543,13 @@ function SlotDetailPlaceholder({ onPick }: { onPick: (category: PartCategory) =>
   );
 }
 
+// 총액·진행·호환 상태를 한 줄로 요약한다. 자리를 크게 차지하던 4카드 지표를 슬림 바로 대체.
 function QuoteSummaryBar({
   totalPrice,
   filledCount,
   slotCount,
   warnCount,
   failCount,
-  storageItems,
   graphLoading
 }: {
   totalPrice: number;
@@ -522,7 +557,6 @@ function QuoteSummaryBar({
   slotCount: number;
   warnCount: number;
   failCount: number;
-  storageItems: QuoteDraftItem[];
   graphLoading: boolean;
 }) {
   const compatibilityText = graphLoading
@@ -541,50 +575,26 @@ function QuoteSummaryBar({
       : filledCount === 0
         ? 'text-slate-400'
         : 'text-emerald-600';
-  const storageCount = storageItems.reduce((sum, item) => sum + item.quantity, 0);
+  const progressPercent = Math.round((filledCount / slotCount) * 100);
 
   return (
-    <div data-testid="quote-summary-bar" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-      <div className="panel flex items-center gap-3 px-4 py-3">
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-xl font-black text-brand-blue">₩</span>
-        <div className="min-w-0">
-          <div className="text-[11px] font-bold text-slate-500">총액</div>
-          <div className="truncate text-sm font-black text-commerce-ink">{totalPrice > 0 ? `${totalPrice.toLocaleString()}원` : '—'}</div>
-        </div>
-      </div>
-      <div className="panel flex items-center gap-3 px-4 py-3">
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-600">
-          <svg viewBox="0 0 20 20" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2">
-            <rect x="3" y="3" width="6" height="6" rx="1" /><rect x="11" y="3" width="6" height="6" rx="1" />
-            <rect x="3" y="11" width="6" height="6" rx="1" /><rect x="11" y="11" width="6" height="6" rx="1" />
-          </svg>
+    <div data-testid="quote-summary-bar" className="panel flex flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3">
+      <div className="flex items-baseline gap-2">
+        <span className="text-[11px] font-bold text-slate-500">총액</span>
+        <span className="text-base font-black tabular-nums tracking-tight text-commerce-ink">
+          {totalPrice > 0 ? `${totalPrice.toLocaleString()}원` : '—'}
         </span>
-        <div className="min-w-0">
-          <div className="text-[11px] font-bold text-slate-500">장착 슬롯</div>
-          <div className="text-sm font-black text-commerce-ink">{filledCount} / {slotCount}</div>
-        </div>
       </div>
-      <div className="panel flex items-center gap-3 px-4 py-3">
-        <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${failCount > 0 ? 'bg-red-50' : warnCount > 0 ? 'bg-amber-50' : 'bg-emerald-50'}`}>
-          <svg viewBox="0 0 20 20" className={`h-5 w-5 ${failCount > 0 ? 'text-red-500' : warnCount > 0 ? 'text-amber-500' : 'text-emerald-500'}`} fill="none" stroke="currentColor" strokeWidth="2">
-            <path d="M10 2a8 8 0 100 16A8 8 0 0010 2zm0 5v4m0 2.5v.5" strokeLinecap="round" />
-          </svg>
+      <div className="flex items-center gap-2">
+        <span className="text-[11px] font-bold text-slate-500">장착</span>
+        <span className="text-sm font-black tabular-nums text-commerce-ink">{filledCount} / {slotCount}</span>
+        <span aria-hidden="true" className="h-1.5 w-24 overflow-hidden rounded-full bg-slate-100">
+          <span className="block h-full rounded-full bg-brand-blue transition-all" style={{ width: `${progressPercent}%` }} />
         </span>
-        <div className="min-w-0">
-          <div className="text-[11px] font-bold text-slate-500">호환 상태</div>
-          <div className={`text-sm font-black ${compatibilityColor}`}>{compatibilityText}</div>
-        </div>
       </div>
-      <div className="panel flex items-center gap-3 px-4 py-3">
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-500">
-          <svg viewBox="0 0 20 20" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2">
-            <rect x="3" y="6" width="14" height="8" rx="1" /><path d="M7 10h6M10 8v4" strokeLinecap="round" />
-          </svg>
-        </span>
-        <div className="min-w-0">
-          <div className="text-[11px] font-bold text-slate-500">스토리지</div>
-          <div className="text-sm font-black text-commerce-ink">{storageCount > 0 ? `SSD ${storageCount}개` : 'SSD 없음'}</div>
-        </div>
+      <div className="flex items-center gap-2">
+        <span className="text-[11px] font-bold text-slate-500">호환 상태</span>
+        <span className={`text-sm font-black ${compatibilityColor}`}>{compatibilityText}</span>
       </div>
     </div>
   );

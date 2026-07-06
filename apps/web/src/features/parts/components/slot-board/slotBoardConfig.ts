@@ -34,6 +34,31 @@ export const SLOT_CONFIGS: SlotConfig[] = [
 
 export const SLOT_COUNT = SLOT_CONFIGS.length;
 
+export type WizardStep = {
+  category: PartCategory;
+  /** 초보자용 한 줄 안내. 이 카테고리를 왜/언제 고르는지 설명한다. */
+  hint: string;
+};
+
+// 사야 할 부품 목록의 추천 순서. 앞 단계 선택이 뒷 단계의 제약을 정하는 순서로 배열한다.
+// (CPU가 소켓을, GPU가 전력·길이를 정하고, 케이스는 모든 크기 제약이 정해진 뒤 마지막)
+export const WIZARD_STEPS: WizardStep[] = [
+  { category: 'CPU', hint: '컴퓨터의 두뇌 · 먼저 고르면 나머지 기준이 정해져요' },
+  { category: 'GPU', hint: '게임·그래픽 성능을 결정해요' },
+  { category: 'MOTHERBOARD', hint: 'CPU 소켓에 맞는 보드를 골라요' },
+  { category: 'RAM', hint: '메인보드 메모리 규격(DDR)에 맞춰요' },
+  { category: 'STORAGE', hint: '윈도우와 게임을 설치할 저장 공간이에요' },
+  { category: 'COOLER', hint: 'CPU 발열을 잡아줘요' },
+  { category: 'PSU', hint: '전체 부품 전력에 여유를 두고 골라요' },
+  { category: 'CASE', hint: '부품이 전부 들어가는 크기인지 확인해요' }
+];
+
+/** 위저드 순서 기준으로 첫 번째 빈 카테고리(다음 단계)를 찾는다. 모두 채워졌으면 null. */
+export function nextWizardCategory(filledCategories: ReadonlySet<string>): PartCategory | null {
+  const next = WIZARD_STEPS.find((step) => !filledCategories.has(step.category));
+  return next ? next.category : null;
+}
+
 export const SLOT_BOARD_DEFAULT_POSITIONS: Record<PartCategory, SlotBoardPosition> = SLOT_CONFIGS.reduce((positions, slot) => {
   positions[slot.category] = { x: slot.layout.x, y: slot.layout.y };
   return positions;
