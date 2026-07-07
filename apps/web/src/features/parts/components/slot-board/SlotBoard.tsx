@@ -1,13 +1,15 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import type { BuildGraphResolveResponse, PartCategory } from '../../../quote/aiSelection';
 import { partShortSpec } from '../../partDisplay';
 import type { QuoteDraftItem } from '../../types';
 import {
   FALLBACK_EDGES,
-  SLOT_BOARD_ART_VIEWBOX,
+  SLOT_BOARD_ISO_SCENE,
   SLOT_CONFIGS,
+  SLOT_ISO_ART,
   isMultiItemCategory,
   slotConfigFor,
+  slotIsoCalloutLayout,
   type SlotConfig,
   type SlotEdgeConfig
 } from './slotBoardConfig';
@@ -27,9 +29,9 @@ export function SlotBoard({ items, selectedCategory, nextCategory, onSlotSelect,
   // 카테고리별 장착 플래시를 보드 수준에서 계산해 카드(꽂힘 모션)와 관계선(draw-in·포트 점등)이 함께 반응한다.
   const flashingCategories = useAttachFlashByCategory(items);
   return (
-    <div className="panel slot-board-panel overflow-hidden">
+    <div className="panel overflow-hidden">
       {/* 보드 헤더: 제목 + 호환 상태 범례(초록/노랑/빨강/회색) */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-commerce-line bg-gradient-to-b from-white to-slate-50 px-4 py-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-commerce-line px-4 py-2.5">
         <span className="text-xs font-black text-slate-700">구성 관계도 — 부품 간 호환 상태</span>
         <div className="flex items-center gap-3 text-[10px] font-bold text-slate-500">
           <span className="flex items-center gap-1.5">
@@ -37,7 +39,7 @@ export function SlotBoard({ items, selectedCategory, nextCategory, onSlotSelect,
             호환 가능
           </span>
           <span className="flex items-center gap-1.5">
-            <svg width="20" height="4" viewBox="0 0 20 4" aria-hidden="true"><line x1="0" y1="2" x2="20" y2="2" stroke="#d97706" strokeWidth="3" /></svg>
+            <svg width="20" height="4" viewBox="0 0 20 4" aria-hidden="true"><line x1="0" y1="2" x2="20" y2="2" stroke="#f59e0b" strokeWidth="3" /></svg>
             주의
           </span>
           <span className="flex items-center gap-1.5">
@@ -45,19 +47,24 @@ export function SlotBoard({ items, selectedCategory, nextCategory, onSlotSelect,
             장착 불가
           </span>
           <span className="flex items-center gap-1.5">
-            <svg width="20" height="4" viewBox="0 0 20 4" aria-hidden="true"><line x1="0" y1="2" x2="20" y2="2" stroke="#94a3b8" strokeWidth="2" strokeDasharray="4 3" /></svg>
+            <svg width="20" height="4" viewBox="0 0 20 4" aria-hidden="true"><line x1="0" y1="2" x2="20" y2="2" stroke="#e4e7ec" strokeWidth="2" strokeDasharray="4 3" /></svg>
             미장착
           </span>
         </div>
       </div>
-      {/* 보드 본체 — 실장도: 추상 메인보드 평면도의 실장 지점(소켓/DIMM/PCIe/M.2)에 부품이 꽂히고,
-          보드에 안 꽂히는 부품은 케이스 좌상·파워 좌하·쿨러 상단(소켓 위)에 도킹된다 */}
+      {/* 보드 본체 — 등각 메인보드 씬 위에 장착 부품 아트와 호환 콜아웃을 올린다. */}
       <div
         data-testid="slot-board"
-        data-visual-mode="motherboard"
-        className="slot-board-tray relative flex flex-col gap-2 p-3 lg:block lg:aspect-[16/10] lg:overflow-hidden lg:p-0"
+        data-visual-mode="isometric"
+        className="relative flex flex-col gap-2 bg-slate-50/60 p-3 lg:block lg:aspect-[16/8.4] lg:overflow-hidden lg:bg-[#f6fbff] lg:p-4"
       >
-        <BoardPlanArt />
+        <div
+          data-testid="slot-board-motherboard-art"
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-2 hidden rounded-lg bg-contain bg-center bg-no-repeat lg:block"
+          style={{ backgroundImage: `url(${SLOT_BOARD_ISO_SCENE})` }}
+        />
+        <IsoPartLayer items={items} flashingCategories={flashingCategories} />
         <SlotBoardEdges
           items={items}
           graph={graph}
@@ -68,7 +75,7 @@ export function SlotBoard({ items, selectedCategory, nextCategory, onSlotSelect,
           <BoardSlot
             key={slot.category}
             slot={slot}
-            layout={slot.layout}
+            layout={slotIsoCalloutLayout(slot)}
             items={items.filter((item) => item.category === slot.category)}
             problemStatus={statusByCategory.get(slot.category)}
             isSelected={selectedCategory === slot.category}
@@ -81,58 +88,6 @@ export function SlotBoard({ items, selectedCategory, nextCategory, onSlotSelect,
         ))}
       </div>
     </div>
-  );
-}
-
-// 추상 메인보드 평면도 — 그래파이트 트레이 위의 실제 PCB처럼 어두운 기판 + 밝은 트레이스/소켓.
-// 팔레트: 기판 #232c3a / 오목부 #1c2431 / 트레이스·테두리 #47566b / 하이라이트 #5b6b83.
-// 좌표는 SLOT_CONFIGS의 실장 지점과 같은 상수 계보(viewBox 160×100, % = x/1.6)다 —
-// 실장 지점을 옮기면 이 아트의 소켓/슬롯도 함께 옮겨야 한다.
-function BoardPlanArt() {
-  return (
-    <svg
-      viewBox={SLOT_BOARD_ART_VIEWBOX}
-      preserveAspectRatio="none"
-      aria-hidden="true"
-      className="pointer-events-none absolute inset-0 z-0 hidden h-full w-full lg:block"
-    >
-      {/* 기판 + 나사홀 — 상단(쿨러)·좌측(케이스/파워) 여백 회랑을 남기고 우측에 배치 */}
-      <rect x="56" y="20" width="98" height="77" rx="3" fill="#232c3a" stroke="#3f4c60" strokeWidth="0.8" />
-      {[[60, 24], [105, 24], [150, 24], [60, 93], [105, 93], [150, 93]].map(([x, y], index) => (
-        <circle key={index} cx={x} cy={y} r="1" fill="#141a24" stroke="#54637a" strokeWidth="0.4" />
-      ))}
-      {/* 우측 IO 포트 블록 */}
-      {[28, 37, 46].map((y) => (
-        <rect key={y} x="146.5" y={y} width="6.5" height="7" rx="1" fill="#2c3646" stroke="#4b5a70" strokeWidth="0.5" />
-      ))}
-      {/* CPU 소켓 (핫스팟: 78..104 × 30..56) */}
-      <rect x="78" y="30" width="26" height="26" rx="1.5" fill="#2b3545" stroke="#54637a" strokeWidth="0.9" />
-      <rect x="82.5" y="34.5" width="17" height="17" rx="1" fill="#1c2431" stroke="#47566b" strokeWidth="0.6" />
-      {[[79.5, 31.5], [102.5, 31.5], [79.5, 54.5], [102.5, 54.5]].map(([x, y], index) => (
-        <circle key={index} cx={x} cy={y} r="0.9" fill="#5b6b83" />
-      ))}
-      {/* DIMM 4슬롯 (핫스팟: 110..136 × 24..60) */}
-      {[111.5, 118, 124.5, 131].map((x) => (
-        <g key={x}>
-          <rect x={x} y="26" width="4.4" height="32" rx="0.8" fill="#1c2431" stroke="#4b5a70" strokeWidth="0.7" />
-          <line x1={x + 2.2} y1="28.5" x2={x + 2.2} y2="55.5" stroke="#3a4557" strokeWidth="1.4" />
-          <rect x={x + 0.6} y="24.6" width="3.2" height="1.6" rx="0.4" fill="#3a4557" />
-          <rect x={x + 0.6} y="57.8" width="3.2" height="1.6" rx="0.4" fill="#3a4557" />
-        </g>
-      ))}
-      {/* PCIe x16 (핫스팟: 60..124 × 62..78) + 보조 x4 */}
-      <rect x="61" y="70" width="61" height="4.5" rx="0.8" fill="#1c2431" stroke="#4b5a70" strokeWidth="0.7" />
-      <line x1="74" y1="70.6" x2="74" y2="73.9" stroke="#5b6b83" strokeWidth="0.6" />
-      <rect x="61" y="78.5" width="30" height="3.2" rx="0.8" fill="#1c2431" stroke="#47566b" strokeWidth="0.6" />
-      {/* M.2 (핫스팟: 128..152 × 80..93) */}
-      <rect x="129" y="84" width="20" height="5" rx="0.8" fill="#1c2431" stroke="#4b5a70" strokeWidth="0.7" />
-      <circle cx="147.5" cy="86.5" r="1" fill="#141a24" stroke="#54637a" strokeWidth="0.5" />
-      {/* 칩셋 방열판 */}
-      <rect x="130" y="66" width="13" height="11" rx="1.2" fill="#2c3646" stroke="#4b5a70" strokeWidth="0.7" />
-      <rect x="132.5" y="68.5" width="8" height="6" rx="0.8" fill="none" stroke="#54637a" strokeWidth="0.5" />
-      {/* 메인보드 명판 (핫스팟: 58..92 × 84..95) */}
-      <rect x="60" y="85" width="32" height="9.5" rx="1.2" fill="#1c2431" stroke="#54637a" strokeWidth="0.7" strokeDasharray="1.6 1.2" />
-    </svg>
   );
 }
 
@@ -163,19 +118,11 @@ function BoardSlot({
   const primaryItem = items[0];
   // 문제 상태는 장착된 슬롯에만 표시한다. 숨기지 않고 강조한다.
   const slotStatus = filled ? problemStatus ?? 'PASS' : 'NONE';
-  // 보드 위 실장 지점은 비어 있을 때 카드 대신 평면도의 소켓/슬롯 그림이 빈 상태를 말한다(데스크톱).
-  const isBoardMount = slot.mount === 'board';
-  // "메인보드에 꽂힌다"는 느낌: 장착 순간 카드가 보드 바깥에서 기판 중심 방향으로 밀려 들어온다.
-  const outwardX = layout.x + layout.w / 2 - BOARD_CENTER.x;
-  const outwardY = layout.y + layout.h / 2 - BOARD_CENTER.y;
-  const outwardLength = Math.hypot(outwardX, outwardY) || 1;
   const layoutVars: CSSProperties = {
     ['--sx' as string]: `${layout.x}%`,
     ['--sy' as string]: `${layout.y}%`,
     ['--sw' as string]: `${layout.w}%`,
-    ['--sh' as string]: `${layout.h}%`,
-    ['--plug-dx' as string]: `${(outwardX / outwardLength) * 26}px`,
-    ['--plug-dy' as string]: `${(outwardY / outwardLength) * 26}px`
+    ['--sh' as string]: `${layout.h}%`
   };
   const borderClass = isSelected
     ? 'border-2 border-brand-blue ring-2 ring-blue-100 shadow-lg'
@@ -186,22 +133,17 @@ function BoardSlot({
         : filled
           ? 'border-2 border-emerald-400 ring-2 ring-emerald-300 hover:border-emerald-500'
           : isNext
-            ? `border-2 border-brand-blue bg-blue-50/40 hover:border-blue-600${isBoardMount ? ' lg:bg-blue-50/25' : ''}`
-            : isBoardMount
-              // 데스크톱 실장 지점: 아트의 빈 소켓/슬롯이 보이도록 투명 — hover에만 윤곽을 드러낸다.
-              ? 'border border-dashed border-slate-300 bg-white/75 hover:border-brand-blue lg:border-transparent lg:bg-transparent lg:hover:border-brand-blue/60 lg:hover:bg-blue-50/20'
-              : 'border border-dashed border-slate-300 bg-white/75 hover:border-brand-blue';
+            ? 'border-2 border-brand-blue bg-blue-50/40 hover:border-blue-600'
+            : 'border border-dashed border-slate-300 bg-white/75 hover:border-brand-blue';
   // 장착된 박스는 상태색으로 칠한다 — 정상=초록, 간섭 주의=주황, 장착 불가=빨강.
-  // 어두운 트레이 위에서도 색이 확실히 읽히도록 틴트를 진하게(-100) 준다. 상품 이미지는 중앙을 덮어 그대로 보인다.
+  // 등각 보드 위에서도 상태가 먼저 읽히도록 장착 박스는 상태색 틴트를 유지한다.
   const surfaceClass = filled
     ? slotStatus === 'FAIL'
       ? 'bg-red-100'
       : slotStatus === 'WARN'
         ? 'bg-amber-100'
         : 'bg-emerald-100'
-    : isBoardMount
-      ? 'bg-white/95 lg:bg-transparent lg:backdrop-blur-0'
-      : 'bg-white/95';
+    : 'bg-white/95';
   const visibleName = filled
     ? items.length > 1 ? `${primaryItem.name} 외 ${items.length - 1}개` : primaryItem.name
     : '';
@@ -217,7 +159,7 @@ function BoardSlot({
       data-next={isNext ? 'true' : 'false'}
       title={filled ? visibleName : undefined}
       className={`group relative z-20 rounded-lg p-2 text-left transition backdrop-blur-[1px] lg:absolute lg:left-[var(--sx)] lg:top-[var(--sy)] lg:h-[var(--sh)] lg:w-[var(--sw)] ${surfaceClass} ${borderClass} ${
-        isFlashing ? 'slot-attach-flash slot-plug-in' : ''
+        isFlashing ? 'slot-attach-flash' : ''
       } ${isNext && !isSelected ? 'slot-empty-pulse slot-hint-shimmer' : ''} ${
         filled && !isSelected ? statusPulseClass(slotStatus) : ''
       }`}
@@ -242,9 +184,8 @@ function BoardSlot({
       <div className="pointer-events-none relative z-10 flex h-full flex-col gap-1 overflow-hidden">
         {/* 카드 헤더: 카테고리명 + 상태 배지 — 장착 시 에셋 위에 뜨는 칩 형태 */}
         <div className="flex items-start justify-between gap-1">
-          {/* 빈 보드 실장 슬롯은 데스크톱에서 어두운 트레이 위에 놓이므로 라벨을 밝게 뒤집는다. */}
-          <span className={`flex items-center gap-1 text-[10px] font-black text-slate-600 ${filled ? 'rounded bg-white/85 px-1 py-0.5' : isBoardMount ? 'lg:text-slate-100' : ''}`}>
-            {!filled ? <img src={slot.glyph} alt="" aria-hidden="true" className={`h-4 w-auto max-w-12 shrink-0 opacity-35 ${isBoardMount ? 'lg:opacity-60' : ''}`} /> : null}
+          <span className={`flex items-center gap-1 text-[10px] font-black text-slate-600 ${filled ? 'rounded bg-white/85 px-1 py-0.5' : ''}`}>
+            {!filled ? <img src={slot.glyph} alt="" aria-hidden="true" className="h-4 w-auto max-w-12 shrink-0 opacity-35" /> : null}
             {slot.label}
           </span>
           {slotStatus === 'FAIL' ? (
@@ -270,7 +211,7 @@ function BoardSlot({
           </div>
         ) : (
           <div className="flex flex-1 items-center justify-start gap-1">
-            <span className={`text-[11px] font-black text-brand-blue ${isBoardMount ? 'lg:text-sky-300' : ''}`}>+ 부품 선택</span>
+            <span className="text-[11px] font-black text-brand-blue">+ 부품 선택</span>
             {slot.miniSlots ? <MiniSlotRow slot={slot} items={items} /> : null}
           </div>
         )}
@@ -286,6 +227,39 @@ function BoardSlot({
           빼기
         </button>
       ) : null}
+    </div>
+  );
+}
+
+function IsoPartLayer({ items, flashingCategories }: { items: QuoteDraftItem[]; flashingCategories: Set<PartCategory> }) {
+  return (
+    <div aria-hidden="true" className="pointer-events-none absolute inset-2 z-[5] hidden lg:block">
+      {SLOT_CONFIGS.map((slot) => (
+        <IsoPart
+          key={slot.category}
+          slot={slot}
+          items={items.filter((item) => item.category === slot.category)}
+          isMounting={flashingCategories.has(slot.category)}
+        />
+      ))}
+    </div>
+  );
+}
+
+function IsoPart({ slot, items, isMounting }: { slot: SlotConfig; items: QuoteDraftItem[]; isMounting: boolean }) {
+  const iso = SLOT_ISO_ART[slot.category];
+  if (!iso || items.length === 0) {
+    return null;
+  }
+  return (
+    <div
+      data-testid={`iso-part-${slot.category}`}
+      data-mounting={isMounting ? 'true' : 'false'}
+      className="iso-part absolute"
+      style={{ left: `${iso.x}%`, top: `${iso.y}%`, width: `${iso.w}%`, zIndex: iso.z }}
+    >
+      <div className="iso-part-shadow absolute inset-x-[14%] bottom-[4%] h-[14%] rounded-[50%] bg-slate-900/20 blur-[5px]" />
+      <img src={iso.src} alt="" className={`iso-part-img relative w-full iso-part-img--${iso.mount}`} />
     </div>
   );
 }
@@ -338,9 +312,9 @@ type ResolvedSlotEdge = {
 // 호환 상태 색 체계: 정상 = 초록, 주의 = 노랑, 불가 = 빨강, 미장착 = 회색 (전 화면 공통 규칙)
 const EDGE_STROKES: Record<SlotEdgeStatus, { stroke: string; dash?: string }> = {
   PASS: { stroke: '#16a34a' },
-  WARN: { stroke: '#d97706' },
+  WARN: { stroke: '#f59e0b' },
   FAIL: { stroke: '#ef4444', dash: '6 4' },
-  PENDING: { stroke: '#94a3b8', dash: '4 4' },
+  PENDING: { stroke: '#e4e7ec', dash: '4 4' },
   BASE: { stroke: '#16a34a' }
 };
 
@@ -507,8 +481,8 @@ function edgeGeometry(config: SlotEdgeConfig) {
 function edgeGeometryOnLine(config: SlotEdgeConfig) {
   const fromSlot = slotConfigFor(config.from);
   const toSlot = slotConfigFor(config.to);
-  const a: Box = fromSlot ? fromSlot.layout : { x: 0, y: 0, w: 0, h: 0 };
-  const b: Box = toSlot ? toSlot.layout : { x: 0, y: 0, w: 0, h: 0 };
+  const a: Box = fromSlot ? slotIsoCalloutLayout(fromSlot) : { x: 0, y: 0, w: 0, h: 0 };
+  const b: Box = toSlot ? slotIsoCalloutLayout(toSlot) : { x: 0, y: 0, w: 0, h: 0 };
   const ac = boxCenter(a);
   const bc = boxCenter(b);
 

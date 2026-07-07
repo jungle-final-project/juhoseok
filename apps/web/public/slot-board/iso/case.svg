@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 300" fill="none">
+  <!-- 케이스: 오픈 프레임 타워 + 강화유리 패널 힌트 -->
+  <!-- 뒷면 수직 프레임 -->
+  <g stroke="#94a3b8" stroke-width="4" stroke-linecap="round">
+    <line x1="140" y1="40" x2="140" y2="170"/>
+    <line x1="20" y1="110" x2="20" y2="240"/>
+    <line x1="280" y1="110" x2="280" y2="240"/>
+    <line x1="160" y1="170" x2="160" y2="298"/>
+  </g>
+  <!-- 상단 프레임 -->
+  <g stroke="#94a3b8" stroke-width="4" stroke-linejoin="round">
+    <polyline points="20,110 140,40 280,110 160,170 20,110"/>
+  </g>
+  <!-- 하단 프레임 -->
+  <g stroke="#64748b" stroke-width="4" stroke-linejoin="round">
+    <polyline points="20,240 160,298 280,240"/>
+  </g>
+  <!-- 강화유리 사이드 패널 (우측면, 반투명) -->
+  <polygon points="280,110 160,170 160,298 280,238" fill="#60a5fa" opacity="0.12" stroke="#93c5fd" stroke-width="2"/>
+  <!-- 전면 메쉬 패널 (좌측면) -->
+  <polygon points="20,110 160,170 160,298 20,238" fill="#cbd5e1" opacity="0.35"/>
+  <g stroke="#94a3b8" stroke-width="1.6" opacity="0.7">
+    <line x1="36" y1="130" x2="36" y2="252"/><line x1="60" y1="140" x2="60" y2="262"/>
+    <line x1="84" y1="150" x2="84" y2="272"/><line x1="108" y1="160" x2="108" y2="282"/>
+    <line x1="132" y1="170" x2="132" y2="292"/>
+  </g>
+  <!-- 상단 IO 버튼 -->
+  <circle cx="150" cy="86" r="5" fill="#2563eb"/>
+  <circle cx="170" cy="96" r="3.4" fill="#64748b"/>
+</svg>

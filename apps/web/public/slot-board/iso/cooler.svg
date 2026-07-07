@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 260 220" fill="none">
+  <!-- 타워형 CPU 쿨러: 핀 스택 + 히트파이프 + 측면 팬 -->
+  <!-- 베이스 플레이트 -->
+  <polygon points="130,168 198,202 130,236 62,202" fill="#94a3b8" transform="translate(0,-30)"/>
+  <!-- 히트파이프 -->
+  <path d="M96 176 C 84 150 88 96 108 76" stroke="#b45309" stroke-width="7" stroke-linecap="round"/>
+  <path d="M150 190 C 172 158 176 100 152 76" stroke="#92400e" stroke-width="7" stroke-linecap="round"/>
+  <!-- 핀 스택 (본체) -->
+  <polygon points="130,40 218,84 158,114 70,70" fill="#dbe3ee"/>
+  <polygon points="70,70 158,114 158,184 70,140" fill="#9fb0c6"/>
+  <polygon points="218,84 158,114 158,184 218,154" fill="#c3cfdf"/>
+  <polygon points="130,40 218,84 158,114 70,70" stroke="#8ea1bb" stroke-width="1.4"/>
+  <!-- 핀 줄무늬 -->
+  <g stroke="#7d92af" stroke-width="1.6">
+    <line x1="70" y1="82" x2="158" y2="126"/><line x1="70" y1="94" x2="158" y2="138"/>
+    <line x1="70" y1="106" x2="158" y2="150"/><line x1="70" y1="118" x2="158" y2="162"/>
+    <line x1="70" y1="130" x2="158" y2="174"/>
+  </g>
+  <g stroke="#a9b9cd" stroke-width="1.6">
+    <line x1="218" y1="96" x2="158" y2="126"/><line x1="218" y1="108" x2="158" y2="138"/>
+    <line x1="218" y1="120" x2="158" y2="150"/><line x1="218" y1="132" x2="158" y2="162"/>
+    <line x1="218" y1="144" x2="158" y2="174"/>
+  </g>
+  <!-- 측면 팬 (좌측 면 부착) -->
+  <g transform="rotate(-26 104 128)">
+    <ellipse cx="104" cy="128" rx="34" ry="30" fill="#1e293b"/>
+    <ellipse cx="104" cy="128" rx="27" ry="23" fill="#0f172a"/>
+    <g fill="#334155">
+      <path d="M104 128 L104 106 A22 22 0 0 1 122 118 Z"/>
+      <path d="M104 128 L122 140 A22 22 0 0 1 96 148 Z"/>
+      <path d="M104 128 L86 138 A22 22 0 0 1 86 112 Z"/>
+    </g>
+    <circle cx="104" cy="128" r="7" fill="#475569"/>
+  </g>
+</svg>

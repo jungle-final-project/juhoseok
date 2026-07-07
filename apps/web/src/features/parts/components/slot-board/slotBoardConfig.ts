@@ -22,6 +22,48 @@ export type SlotBoardPosition = {
 // (관리자 배치 페이지의 캔버스 배경 전용 — 실장도 보드는 인라인 아트를 쓴다)
 export const SLOT_BOARD_BG = '/slot-board/backgrounds/topology-board-bg.svg';
 
+/** 등각 실장 씬 배경. viewBox 1600x840 기준으로 아래 SLOT_ISO_ART 좌표가 맞춰져 있다. */
+export const SLOT_BOARD_ISO_SCENE = '/slot-board/iso/scene-board.svg';
+
+export type SlotIsoArt = {
+  src: string;
+  /** 씬(1600x840) 기준 아트 top-left % 좌표 */
+  x: number;
+  y: number;
+  /** 씬 너비 대비 아트 너비 % */
+  w: number;
+  /** 장착 모션: 수직 드롭 / 베이 슬라이드 / 크로스페이드 */
+  mount: 'drop' | 'slide' | 'fade';
+  /** 쌓임 순서. 케이스가 가장 뒤, 쿨러가 가장 앞. */
+  z: number;
+};
+
+// 씬의 소켓 프린트 위치(CPU 소켓, RAM 슬롯, PCIe, M.2, PSU 베이)에 맞춘 고정 좌표.
+// 관리자 드래그 좌표는 콜아웃 카드에만 적용되고, 이 물리 위치는 바뀌지 않는다.
+export const SLOT_ISO_ART: Record<PartCategory, SlotIsoArt> = {
+  CASE: { src: '/slot-board/iso/case.svg', x: 69, y: 30, w: 20, mount: 'fade', z: 1 },
+  MOTHERBOARD: { src: '/slot-board/iso/motherboard.svg', x: 15, y: 26.2, w: 57.5, mount: 'fade', z: 2 },
+  CPU: { src: '/slot-board/iso/cpu.svg', x: 31.2, y: 31.7, w: 15, mount: 'drop', z: 3 },
+  STORAGE: { src: '/slot-board/iso/ssd.svg', x: 49.6, y: 48.9, w: 15, mount: 'drop', z: 3 },
+  RAM: { src: '/slot-board/iso/ram.svg', x: 52.9, y: 29.8, w: 13.75, mount: 'drop', z: 4 },
+  PSU: { src: '/slot-board/iso/psu.svg', x: 66.6, y: 61.3, w: 20, mount: 'slide', z: 4 },
+  GPU: { src: '/slot-board/iso/gpu.svg', x: 29.7, y: 48.9, w: 22.5, mount: 'drop', z: 5 },
+  COOLER: { src: '/slot-board/iso/cooler.svg', x: 30.6, y: 25, w: 16.25, mount: 'drop', z: 6 }
+};
+
+// SelfQuote 관계도 전용 콜아웃 좌표. AdminBuildGraphLayoutsPage의 편집 좌표와 분리해
+// 기존 관리자 배치 기능을 건드리지 않는다.
+export const SLOT_BOARD_ISO_CALLOUT_LAYOUTS: Record<PartCategory, SlotConfig['layout']> = {
+  CPU: { x: 9, y: 6, w: 23, h: 18 },
+  RAM: { x: 43, y: 8, w: 18, h: 18 },
+  STORAGE: { x: 74, y: 25, w: 20, h: 17 },
+  COOLER: { x: 9, y: 30, w: 23, h: 17 },
+  MOTHERBOARD: { x: 31, y: 76, w: 20, h: 15 },
+  GPU: { x: 61, y: 53, w: 34, h: 18 },
+  PSU: { x: 58, y: 78, w: 25, h: 16 },
+  CASE: { x: 8, y: 76, w: 20, h: 16 }
+};
+
 // 실장도(placement) 좌표계: 평면도 아트가 viewBox 0 0 160 100으로 그려지고
 // 컨테이너는 lg:aspect-[16/10]이라 아트 1unit = 화면에서 가로세로 같은 길이다.
 // 아래 % 좌표는 아트 좌표를 (x/1.6, y) 변환한 값 — 아트의 소켓/슬롯 위치와 반드시 함께 움직여야 한다.
@@ -150,6 +192,10 @@ export function slotLayoutWithPosition(slot: SlotConfig, position?: SlotBoardPos
     x: clamped.x,
     y: clamped.y
   };
+}
+
+export function slotIsoCalloutLayout(slot: SlotConfig) {
+  return SLOT_BOARD_ISO_CALLOUT_LAYOUTS[slot.category] ?? slot.layout;
 }
 
 function clamp(value: number, min: number, max: number) {

@@ -287,7 +287,7 @@ test('fills all 8 slots from the current quote draft and shows mini slot overflo
   await expect(statusBar.getByText(`${fullDraft.totalPrice.toLocaleString()}원`)).toBeVisible();
 });
 
-test('renders the slot board as an information-first compatibility diagram with mounted part media', async ({ page }) => {
+test('renders the slot board as an isometric compatibility diagram with mounted part media', async ({ page }) => {
   await loginAsUser(page);
   const visualDraftItems = [
     {
@@ -364,9 +364,12 @@ test('renders the slot board as an information-first compatibility diagram with 
 
   const board = page.getByTestId('slot-board');
   await expect(page.getByText('구성 관계도 — 부품 간 호환 상태')).toBeVisible();
-  await expect(board).toHaveAttribute('data-visual-mode', 'motherboard');
-  // 장식용 배경 평면도는 리디자인에서 제거됨 — 범례가 색 체계를 설명한다.
-  await expect(page.getByTestId('slot-board-motherboard-art')).toHaveCount(0);
+  await expect(board).toHaveAttribute('data-visual-mode', 'isometric');
+  await expect(page.getByTestId('slot-board-motherboard-art')).toBeVisible();
+  await expect(page.getByTestId('iso-part-CPU')).toBeVisible();
+  await expect(page.getByTestId('iso-part-MOTHERBOARD')).toBeVisible();
+  await expect(page.getByTestId('iso-part-GPU')).toBeVisible();
+  await expect(page.getByTestId('iso-part-PSU')).toBeVisible();
   // 범례는 보드 헤더에 있다 ('호환 가능'은 장착 슬롯 뱃지에도 쓰이므로 first = 헤더).
   await expect(page.getByText('호환 가능', { exact: true }).first()).toBeVisible();
   await expect(page.getByText('장착 불가', { exact: true })).toBeVisible();
@@ -600,11 +603,11 @@ test('keeps fixed placement coordinates even when the graph response carries sav
 
   await page.goto('/self-quote');
 
-  // 실장도는 평면도 아트(소켓/DIMM/PCIe)와 실장 지점이 픽셀 정합해야 하므로 배치가 고정이다 —
-  // 그래프 응답에 저장 좌표가 있어도 무시한다(구 관리자 드래그 배치는 실장도에서 미사용).
-  await expect(page.getByTestId('slot-GPU')).toHaveAttribute('style', /--sx:\s*37\.5%;\s*--sy:\s*62%/);
-  await expect(page.getByTestId('slot-PSU')).toHaveAttribute('style', /--sx:\s*1\.25%;\s*--sy:\s*66%/);
-  await expect(page.getByTestId('slot-CPU')).toHaveAttribute('style', /--sx:\s*48\.75%;\s*--sy:\s*30%/);
+  // 등각 씬은 배경 아트와 콜아웃 위치가 맞아야 하므로 배치가 고정이다 —
+  // 그래프 응답에 저장 좌표가 있어도 무시한다(구 관리자 드래그 배치는 이 보드에서 미사용).
+  await expect(page.getByTestId('slot-GPU')).toHaveAttribute('style', /--sx:\s*61%;\s*--sy:\s*53%/);
+  await expect(page.getByTestId('slot-PSU')).toHaveAttribute('style', /--sx:\s*58%;\s*--sy:\s*78%/);
+  await expect(page.getByTestId('slot-CPU')).toHaveAttribute('style', /--sx:\s*9%;\s*--sy:\s*6%/);
 });
 
 test('shows graph edge labels on the fallback topology relationships', async ({ page }) => {

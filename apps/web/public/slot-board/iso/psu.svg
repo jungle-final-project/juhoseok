@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 240" fill="none">
+  <!-- 파워서플라이: 상단 팬 + 모듈러 케이블 포트 -->
+  <!-- 본체 -->
+  <polygon points="130,40 290,120 180,175 20,95" fill="#334155"/>
+  <polygon points="20,95 180,175 180,233 20,153" fill="#0f172a"/>
+  <polygon points="290,120 180,175 180,233 290,178" fill="#1e293b"/>
+  <polygon points="130,40 290,120 180,175 20,95" stroke="#475569" stroke-width="1.6"/>
+  <!-- 상단 팬 그릴 -->
+  <g transform="rotate(27 156 108)">
+    <ellipse cx="156" cy="108" rx="44" ry="23" fill="#1e293b"/>
+    <ellipse cx="156" cy="108" rx="36" ry="18" fill="#0f172a"/>
+    <g stroke="#475569" stroke-width="2" fill="none">
+      <ellipse cx="156" cy="108" rx="28" ry="14"/>
+      <ellipse cx="156" cy="108" rx="18" ry="9"/>
+    </g>
+    <ellipse cx="156" cy="108" rx="7" ry="4" fill="#64748b"/>
+  </g>
+  <!-- 사양 라벨 (좌측면) -->
+  <polygon points="52,130 128,168 128,196 52,158" fill="#1e293b"/>
+  <polyline points="62,146 118,174" stroke="#93c5fd" stroke-width="3"/>
+  <polyline points="62,154 104,175" stroke="#64748b" stroke-width="2.4"/>
+  <!-- 모듈러 포트 (우측면) -->
+  <g fill="#0b1220" stroke="#475569" stroke-width="1.2">
+    <polygon points="204,186 228,174 228,188 204,200"/>
+    <polygon points="236,170 260,158 260,172 236,184"/>
+  </g>
+  <!-- 전원 스위치 -->
+  <circle cx="268" cy="150" r="5" fill="#d97706"/>
+</svg>
