@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 240" fill="none">
+  <!-- 그래픽카드: 듀얼 팬 슈라우드 + 백플레이트 + PCIe 핑거 -->
+  <!-- 카드 본체 -->
+  <polygon points="90,40 350,170 278,206 18,76" fill="#2b3648"/>
+  <polygon points="18,76 278,206 278,222 18,92" fill="#0f172a"/>
+  <polygon points="350,170 278,206 278,222 350,186" fill="#1c2534"/>
+  <polygon points="90,40 350,170 278,206 18,76" stroke="#455368" stroke-width="1.6"/>
+  <!-- 슈라우드 액센트 라인 -->
+  <polyline points="52,64 312,194" stroke="#2563eb" stroke-width="3" opacity="0.85" transform="translate(6,-8)"/>
+  <!-- 팬 1 -->
+  <g transform="rotate(27 134 98)">
+    <ellipse cx="134" cy="98" rx="40" ry="21" fill="#111827"/>
+    <ellipse cx="134" cy="98" rx="32" ry="16" fill="#1e293b"/>
+    <g fill="#334155">
+      <path d="M134 98 L134 84 A28 12 0 0 1 158 92 Z"/>
+      <path d="M134 98 L156 104 A28 12 0 0 1 128 112 Z"/>
+      <path d="M134 98 L112 106 A28 12 0 0 1 110 90 Z"/>
+    </g>
+    <ellipse cx="134" cy="98" rx="9" ry="5" fill="#475569"/>
+  </g>
+  <!-- 팬 2 -->
+  <g transform="rotate(27 246 154)">
+    <ellipse cx="246" cy="154" rx="40" ry="21" fill="#111827"/>
+    <ellipse cx="246" cy="154" rx="32" ry="16" fill="#1e293b"/>
+    <g fill="#334155">
+      <path d="M246 154 L246 140 A28 12 0 0 1 270 148 Z"/>
+      <path d="M246 154 L268 160 A28 12 0 0 1 240 168 Z"/>
+      <path d="M246 154 L224 162 A28 12 0 0 1 222 146 Z"/>
+    </g>
+    <ellipse cx="246" cy="154" rx="9" ry="5" fill="#475569"/>
+  </g>
+  <!-- PCIe 골드 핑거 (하단 좌측면) -->
+  <g stroke="#d97706" stroke-width="3.4">
+    <line x1="66" y1="102" x2="66" y2="114"/><line x1="80" y1="109" x2="80" y2="121"/>
+    <line x1="94" y1="116" x2="94" y2="128"/><line x1="108" y1="123" x2="108" y2="135"/>
+    <line x1="122" y1="130" x2="122" y2="142"/><line x1="136" y1="137" x2="136" y2="149"/>
+    <line x1="150" y1="144" x2="150" y2="156"/><line x1="164" y1="151" x2="164" y2="163"/>
+  </g>
+  <!-- 보조전원 커넥터 -->
+  <polygon points="300,150 324,162 312,168 288,156" fill="#0f172a" stroke="#455368" stroke-width="1.2"/>
+</svg>

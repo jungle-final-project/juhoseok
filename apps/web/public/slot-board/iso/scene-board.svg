@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 840" fill="none">
+  <!-- 등각(2:1) PC 내부 씬: 케이스 바닥 + 메인보드 평면 + 소켓 프린트. 부품 아트는 React 레이어가 얹는다. -->
+  <defs>
+    <radialGradient id="ambient" cx="50%" cy="46%" r="60%">
+      <stop offset="0%" stop-color="#dbe7f8" stop-opacity="0.5"/>
+      <stop offset="100%" stop-color="#dbe7f8" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="floorTop" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#eef3fa"/>
+      <stop offset="100%" stop-color="#e0e8f4"/>
+    </linearGradient>
+  </defs>
+
+  <ellipse cx="800" cy="470" rx="740" ry="330" fill="url(#ambient)"/>
+
+  <!-- 케이스 바닥 (섀시 트레이) -->
+  <polygon points="820,130 1510,475 820,820 130,475" fill="url(#floorTop)"/>
+  <polygon points="130,475 820,820 820,834 130,489" fill="#c4cfe0"/>
+  <polygon points="1510,475 820,820 820,834 1510,489" fill="#d3dcea"/>
+  <polygon points="820,130 1510,475 820,820 130,475" stroke="#b9c6da" stroke-width="2"/>
+
+  <!-- 트레이 타공 패턴 -->
+  <g fill="#c8d3e3">
+    <circle cx="820" cy="250" r="4"/><circle cx="920" cy="300" r="4"/><circle cx="1020" cy="350" r="4"/>
+    <circle cx="1120" cy="400" r="4"/><circle cx="1220" cy="450" r="4"/><circle cx="720" cy="300" r="4"/>
+    <circle cx="1120" cy="500" r="4"/><circle cx="1220" cy="550" r="4"/><circle cx="1320" cy="500" r="4"/>
+  </g>
+
+  <!-- 메인보드 그림자 -->
+  <polygon points="712,240 1176,472 716,702 252,470" fill="#94a3b8" opacity="0.28"/>
+
+  <!-- 메인보드 PCB -->
+  <polygon points="700,220 1160,450 700,680 240,450" fill="#24406b"/>
+  <polygon points="240,450 700,680 700,688 240,458" fill="#14274a"/>
+  <polygon points="1160,450 700,680 700,688 1160,458" fill="#1b3459"/>
+  <polygon points="700,220 1160,450 700,680 240,450" stroke="#3c5e93" stroke-width="2"/>
+
+  <!-- 트레이스 -->
+  <g stroke="#4f83e0" stroke-width="2" opacity="0.22">
+    <polyline points="360,450 560,350 760,450"/>
+    <polyline points="420,480 620,380 900,520"/>
+    <polyline points="700,250 980,390 940,410"/>
+    <polyline points="500,420 700,520 860,440"/>
+  </g>
+
+  <!-- 표준 스탠드오프 -->
+  <g fill="#5c7bb0">
+    <circle cx="700" cy="248" r="5"/><circle cx="1120" cy="452" r="5"/><circle cx="700" cy="652" r="5"/>
+    <circle cx="280" cy="452" r="5"/><circle cx="480" cy="340" r="5"/><circle cx="920" cy="560" r="5"/>
+  </g>
+
+  <!-- CPU 소켓 -->
+  <polygon points="620,300 740,360 620,420 500,360" fill="#1a2f52" stroke="#5c7bb0" stroke-width="2.5"/>
+  <g fill="#33507f">
+    <circle cx="620" cy="330" r="3"/><circle cx="650" cy="345" r="3"/><circle cx="680" cy="360" r="3"/>
+    <circle cx="590" cy="345" r="3"/><circle cx="560" cy="360" r="3"/><circle cx="620" cy="360" r="3"/>
+    <circle cx="650" cy="375" r="3"/><circle cx="590" cy="375" r="3"/><circle cx="620" cy="390" r="3"/>
+  </g>
+  <polygon points="620,300 740,360 620,420 500,360" fill="none" stroke="#7c98c8" stroke-width="1" stroke-dasharray="6 5" transform="translate(0,-4)"/>
+
+  <!-- RAM 슬롯 x4 -->
+  <g>
+    <polygon points="830,290 1090,420 1070,430 810,300" fill="#16294a" stroke="#4d6ea8" stroke-width="1.5"/>
+    <polygon points="794,308 1054,438 1034,448 774,318" fill="#16294a" stroke="#4d6ea8" stroke-width="1.5"/>
+    <polygon points="758,326 1018,456 998,466 738,336" fill="#16294a" stroke="#4d6ea8" stroke-width="1.5"/>
+    <polygon points="722,344 982,474 962,484 702,354" fill="#16294a" stroke="#4d6ea8" stroke-width="1.5"/>
+  </g>
+
+  <!-- PCIe x16 슬롯 -->
+  <polygon points="520,460 800,600 784,608 504,468" fill="#16294a" stroke="#4d6ea8" stroke-width="2"/>
+  <polygon points="536,468 616,508 612,510 532,470" fill="#33507f"/>
+
+  <!-- M.2 슬롯 -->
+  <polygon points="860,460 980,520 968,526 848,466" fill="#16294a" stroke="#4d6ea8" stroke-width="1.5"/>
+
+  <!-- 칩셋 방열판 -->
+  <polygon points="900,520 948,544 900,568 852,544" fill="#8fa6c8"/>
+  <polygon points="852,544 900,568 900,578 852,554" fill="#5c7bb0"/>
+  <polygon points="948,544 900,568 900,578 948,554" fill="#748fbb"/>
+
+  <!-- PSU 베이 -->
+  <polygon points="1180,560 1380,660 1280,710 1080,610" fill="#dae3f0" stroke="#94a3b8" stroke-width="2" stroke-dasharray="8 6"/>
+</svg>

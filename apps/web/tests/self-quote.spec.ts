@@ -240,7 +240,9 @@ test('renders 8 empty categories on the buy list without the legacy list workspa
   // AI 진입점: 빈 견적에서는 예산·용도 대화 유도 버튼을 보여준다.
   await expect(page.getByTestId('buy-list-ai-fill')).toContainText('AI에게 예산·용도 말하기');
 
-  // 관계도는 보조 시각화: 기본은 접혀 있고 토글로 펼친다.
+  // 등각 실장 씬은 데스크톱에서 기본 펼침이고, 토글로 접었다 다시 펼 수 있다.
+  await expect(page.getByTestId('slot-board')).toBeVisible();
+  await page.getByTestId('slot-board-toggle').click();
   await expect(page.getByTestId('slot-board')).toHaveCount(0);
   await page.getByTestId('slot-board-toggle').click();
   await expect(page.getByTestId('slot-board')).toBeVisible();
@@ -370,11 +372,10 @@ test('renders the slot board as a motherboard-style dependency diagram with moun
   });
 
   await page.goto('/self-quote');
-  await page.getByTestId('slot-board-toggle').click();
 
   const board = page.getByTestId('slot-board');
   await expect(page.getByText('메인보드 구성도 (의존성 그래프)')).toBeVisible();
-  await expect(board).toHaveAttribute('data-visual-mode', 'motherboard');
+  await expect(board).toHaveAttribute('data-visual-mode', 'isometric');
   await expect(page.getByTestId('slot-board-motherboard-art')).toBeVisible();
 
   const gpuSlot = page.getByTestId('board-slot-GPU');
@@ -417,7 +418,6 @@ test('applies saved admin slot positions from the graph response when they use s
   });
 
   await page.goto('/self-quote');
-  await page.getByTestId('slot-board-toggle').click();
 
   await expect(page.getByTestId('board-slot-GPU')).toHaveAttribute('style', /--sx:\s*54%;\s*--sy:\s*8%/);
   await expect(page.getByTestId('board-slot-PSU')).toHaveAttribute('style', /--sx:\s*8%;\s*--sy:\s*64%/);
@@ -464,7 +464,6 @@ test('shows graph edge labels on the fallback topology relationships', async ({ 
   });
 
   await page.goto('/self-quote');
-  await page.getByTestId('slot-board-toggle').click();
 
   const edges = page.getByTestId('slot-board-edges');
   await expect(edges).toBeVisible();
@@ -493,7 +492,6 @@ test('keeps fallback topology edges when the graph api fails', async ({ page }) 
   });
 
   await page.goto('/self-quote');
-  await page.getByTestId('slot-board-toggle').click();
 
   // graph API가 실패해도 슬롯 보드와 기본 topology 관계선은 항상 렌더링된다.
   await expect(page.getByTestId('slot-board')).toBeVisible();
@@ -562,8 +560,7 @@ test('highlights WARN and FAIL slots with edges and blocks purchase on FAIL', as
   await expect(psuSlot).toHaveAttribute('data-status', 'WARN');
   await expect(psuSlot.getByText('간섭 주의')).toBeVisible();
 
-  // 문제 관계선 강조 (관계도는 보조 시각화라 토글로 펼쳐 확인한다)
-  await page.getByTestId('slot-board-toggle').click();
+  // 문제 관계선 강조 (씬은 기본 펼침)
   const failEdge = page.getByTestId('slot-edge-GPU-PSU');
   await expect(failEdge).toHaveAttribute('data-status', 'FAIL');
   await expect(failEdge).toHaveText('전력 150W 부족');
@@ -613,7 +610,6 @@ test('marks fallback topology edges as pending while a related slot is empty', a
   });
 
   await page.goto('/self-quote');
-  await page.getByTestId('slot-board-toggle').click();
 
   await expect(page.getByTestId('slot-edge-CPU-MOTHERBOARD')).toHaveAttribute('data-status', 'PENDING');
   await expect(page.getByTestId('slot-edge-GPU-PSU')).toHaveAttribute('data-status', 'PENDING');
@@ -642,8 +638,7 @@ test('removes a single-part slot item from the slot board', async ({ page }) => 
 
   await page.goto('/self-quote');
 
-  await page.getByTestId('slot-GPU').hover();
-  await page.getByRole('button', { name: '풀보드 RTX GPU 견적에서 제거' }).click();
+  await page.getByTestId('slot-GPU').getByRole('button', { name: '풀보드 RTX GPU 견적에서 제거' }).click();
 
   await expect.poll(() => deletedPartIds).toEqual(['part-gpu-full']);
   await expect(page.getByTestId('slot-GPU')).toContainText('+ 부품 선택');
@@ -1007,6 +1002,44 @@ test('flashes the slot after attaching a part without breaking the flow', async 
   await expect(gpuSlot).toHaveAttribute('data-flash', 'true');
   await expect(gpuSlot).toContainText('플래시 GPU 후보');
   await expect(gpuSlot).toHaveAttribute('data-flash', 'false', { timeout: 3000 });
+});
+
+test('mounts the attached part onto the isometric scene with a mount animation state', async ({ page }) => {
+  await loginAsUser(page);
+  let draft: unknown = emptyDraft;
+
+  await page.route('**/api/quote-drafts/current**', async (route) => {
+    if (route.request().method() === 'PUT') {
+      draft = {
+        ...emptyDraft,
+        items: [draftItem('part-gpu-mount', 'GPU', '실장 GPU 후보', 100000)],
+        totalPrice: 100000,
+        itemCount: 1
+      };
+    }
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(draft) });
+  });
+  await page.route('**/api/parts**', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ items: [candidatePart('part-gpu-mount', 'GPU', '실장 GPU 후보')], page: 0, size: 20, total: 1 })
+    });
+  });
+
+  await page.goto('/self-quote?category=GPU');
+
+  // 비어 있으면 씬에 부품 아트가 없다 (소켓 프린트는 배경 씬이 담당).
+  await expect(page.getByTestId('slot-board')).toBeVisible();
+  await expect(page.getByTestId('iso-part-GPU')).toHaveCount(0);
+
+  await page.getByRole('button', { name: '실장 GPU 후보 담기' }).click();
+
+  // 담는 순간 등각 부품 아트가 씬 위 물리 위치에 장착 모션과 함께 나타난다.
+  const isoPart = page.getByTestId('iso-part-GPU');
+  await expect(isoPart).toHaveAttribute('data-mounting', 'true');
+  await expect(isoPart.locator('img')).toHaveAttribute('src', '/slot-board/iso/gpu.svg');
+  await expect(isoPart).toHaveAttribute('data-mounting', 'false', { timeout: 3000 });
 });
 
 test('keeps attach and remove flows working with reduced motion', async ({ page }) => {
@@ -1459,7 +1492,7 @@ test('self quote chatbot sends current draft and never mutates the draft automat
   await expect(page.getByTestId('ai-chat-messages')).toContainText('나머지 카테고리를 내부 자산 기준으로 채웠습니다.');
 
   expect(draftMutationMethods).toHaveLength(0);
-  await expect(page.getByText('RTX 5070 챗봇 테스트')).toBeVisible();
+  await expect(page.getByTestId('slot-GPU').getByText('RTX 5070 챗봇 테스트')).toBeVisible();
 });
 
 test('opens cooler candidate panel from home category link', async ({ page }) => {

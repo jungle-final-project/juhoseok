@@ -154,7 +154,10 @@ export function SelfQuotePage() {
   const isMutating = addMutation.isPending || deleteMutation.isPending || replaceMutation.isPending || quantityMutation.isPending;
   const hasCompatibilityFail = quoteHasCompatibilityFail(graphQuery.data, draftItems);
   const statusByCategory = useMemo(() => partStatusByCategory(graphQuery.data), [graphQuery.data]);
-  const [isBoardOpen, setIsBoardOpen] = useState(false);
+  // 등각 실장 씬은 장착 모션이 핵심이라 데스크톱에서는 기본 펼침. 모바일은 카드 스택 중복을 피해 접힘.
+  const [isBoardOpen, setIsBoardOpen] = useState(
+    () => typeof window !== 'undefined' && window.matchMedia('(min-width: 1024px)').matches
+  );
 
   const filledCount = SLOT_CONFIGS.filter((slot) => draftItems.some((item) => item.category === slot.category)).length;
   const warnCount = graphQuery.data
@@ -211,7 +214,7 @@ export function SelfQuotePage() {
               isRemovePending={deleteMutation.isPending}
             />
 
-            {/* 관계도는 보조 시각화: 기본 접힘, 필요할 때만 펼쳐 본다 */}
+            {/* 등각 실장 씬: 부품을 담으면 실제 자리에 꽂히는 모션을 보여준다. 데스크톱 기본 펼침. */}
             <button
               type="button"
               data-testid="slot-board-toggle"
@@ -224,7 +227,7 @@ export function SelfQuotePage() {
                 부품 관계도 {isBoardOpen ? '접기' : '보기'}
               </span>
               <span className="flex items-center gap-1.5">
-                <span className="hidden text-[11px] font-bold text-slate-400 sm:block">부품끼리 어떻게 연결되는지 그림으로 확인</span>
+                <span className="hidden text-[11px] font-bold text-slate-500 sm:block">부품이 실제 자리에 꽂히는 모습을 입체 뷰로 확인</span>
                 <ChevronDown size={14} className={`transition-transform ${isBoardOpen ? 'rotate-180' : ''}`} />
               </span>
             </button>

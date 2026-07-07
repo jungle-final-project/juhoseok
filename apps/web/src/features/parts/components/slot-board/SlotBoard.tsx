@@ -4,8 +4,9 @@ import { partImageUrl, partShortSpec } from '../../partDisplay';
 import type { QuoteDraftItem } from '../../types';
 import {
   FALLBACK_EDGES,
-  SLOT_BOARD_BG,
+  SLOT_BOARD_ISO_SCENE,
   SLOT_CONFIGS,
+  SLOT_ISO_ART,
   isMultiItemCategory,
   isSlotBoardPercentPosition,
   isSlotCategory,
@@ -48,19 +49,19 @@ export function SlotBoard({ items, selectedCategory, onSlotSelect, onRemoveItem,
           </span>
         </div>
       </div>
-      {/* 보드 본체 */}
+      {/* 보드 본체: 등각 실장 씬 + 부품 아트 + 관계선 + 콜아웃 카드 */}
       <div
         data-testid="slot-board"
-        data-visual-mode="motherboard"
+        data-visual-mode="isometric"
         className="relative flex flex-col gap-2 bg-slate-50/60 p-3 lg:block lg:aspect-[16/8.4] lg:overflow-hidden lg:bg-[#f8fbff] lg:p-4"
-        style={{ ['--slot-board-bg' as string]: `url(${SLOT_BOARD_BG})` }}
+        style={{ ['--slot-board-bg' as string]: `url(${SLOT_BOARD_ISO_SCENE})` }}
       >
         <div
           data-testid="slot-board-motherboard-art"
           aria-hidden="true"
-          className="pointer-events-none absolute inset-2 hidden rounded-lg bg-[url('/slot-board/backgrounds/topology-board-bg.svg')] bg-contain bg-center bg-no-repeat opacity-[0.82] lg:block"
+          className="pointer-events-none absolute inset-2 hidden rounded-lg bg-[url('/slot-board/iso/scene-board.svg')] bg-contain bg-center bg-no-repeat lg:block"
         />
-        <BoardHardwareLabels />
+        <IsoPartLayer items={items} />
         <SlotBoardEdges items={items} graph={graph} slotPositions={slotPositions} selectedCategory={selectedCategory} />
         {SLOT_CONFIGS.map((slot) => (
           <BoardSlot
@@ -209,20 +210,33 @@ function BoardSlot({
   );
 }
 
-function BoardHardwareLabels() {
+// 채워진 카테고리의 등각 부품 아트를 씬의 물리 위치(소켓/슬롯/베이)에 얹는다.
+// 장착 직후에는 카테고리별 모션(드롭/슬라이드/페이드)으로 안착하고, 관계선(z-10)·카드(z-20)보다 뒤에 깔린다.
+function IsoPartLayer({ items }: { items: QuoteDraftItem[] }) {
   return (
-    <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-10 hidden text-[11px] font-black text-slate-700 lg:block">
-      <div className="absolute left-[28%] top-[54%]">
-        <div className="h-2 w-64 rounded-full border border-slate-300 bg-white/70 shadow-sm" />
-        <div className="mt-1 text-center leading-4">
-          PCIe x16 슬롯
-          <div className="text-[10px] font-bold text-slate-500">(메인보드)</div>
-        </div>
-      </div>
-      <div className="absolute left-[31%] top-[74%] leading-4">
-        24핀 전원
-        <div className="text-[10px] font-bold text-slate-500">(메인보드)</div>
-      </div>
+    <div aria-hidden="true" className="pointer-events-none absolute inset-2 z-[5] hidden lg:block">
+      {SLOT_CONFIGS.map((slot) => (
+        <IsoPart key={slot.category} slot={slot} items={items.filter((item) => item.category === slot.category)} />
+      ))}
+    </div>
+  );
+}
+
+function IsoPart({ slot, items }: { slot: SlotConfig; items: QuoteDraftItem[] }) {
+  const iso = SLOT_ISO_ART[slot.category];
+  const isMounting = useAttachFlash(items);
+  if (!iso || items.length === 0) {
+    return null;
+  }
+  return (
+    <div
+      data-testid={`iso-part-${slot.category}`}
+      data-mounting={isMounting ? 'true' : 'false'}
+      className="iso-part absolute"
+      style={{ left: `${iso.x}%`, top: `${iso.y}%`, width: `${iso.w}%`, zIndex: iso.z }}
+    >
+      <div className="iso-part-shadow absolute inset-x-[14%] bottom-[4%] h-[14%] rounded-[50%] bg-slate-900/20 blur-[5px]" />
+      <img src={iso.src} alt="" className={`iso-part-img relative w-full iso-part-img--${iso.mount}`} />
     </div>
   );
 }

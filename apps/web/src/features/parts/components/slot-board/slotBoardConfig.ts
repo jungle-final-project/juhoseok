@@ -19,6 +19,35 @@ export type SlotBoardPosition = {
 
 export const SLOT_BOARD_BG = '/slot-board/backgrounds/topology-board-bg.svg';
 
+/** 등각 실장 씬 배경. viewBox 1600x840 기준으로 아래 SLOT_ISO_ART 좌표가 맞춰져 있다. */
+export const SLOT_BOARD_ISO_SCENE = '/slot-board/iso/scene-board.svg';
+
+export type SlotIsoArt = {
+  src: string;
+  /** 씬(1600x840) 기준 아트 top-left % 좌표 */
+  x: number;
+  y: number;
+  /** 씬 너비 대비 아트 너비 % */
+  w: number;
+  /** 장착 모션: 수직 드롭 / 베이 슬라이드 / 크로스페이드 */
+  mount: 'drop' | 'slide' | 'fade';
+  /** 쌓임 순서. 케이스가 가장 뒤, 쿨러가 가장 앞. */
+  z: number;
+};
+
+// 씬의 소켓 프린트 위치(CPU 소켓, RAM 슬롯, PCIe, M.2, PSU 베이)에 맞춘 고정 좌표.
+// 관리자 드래그 좌표는 콜아웃 카드에만 적용되고, 이 물리 위치는 바뀌지 않는다.
+export const SLOT_ISO_ART: Record<PartCategory, SlotIsoArt> = {
+  CASE: { src: '/slot-board/iso/case.svg', x: 69, y: 30, w: 20, mount: 'fade', z: 1 },
+  MOTHERBOARD: { src: '/slot-board/iso/motherboard.svg', x: 15, y: 26.2, w: 57.5, mount: 'fade', z: 2 },
+  CPU: { src: '/slot-board/iso/cpu.svg', x: 31.2, y: 31.7, w: 15, mount: 'drop', z: 3 },
+  STORAGE: { src: '/slot-board/iso/ssd.svg', x: 49.6, y: 48.9, w: 15, mount: 'drop', z: 3 },
+  RAM: { src: '/slot-board/iso/ram.svg', x: 52.9, y: 29.8, w: 13.75, mount: 'drop', z: 4 },
+  PSU: { src: '/slot-board/iso/psu.svg', x: 66.6, y: 61.3, w: 20, mount: 'slide', z: 4 },
+  GPU: { src: '/slot-board/iso/gpu.svg', x: 29.7, y: 48.9, w: 22.5, mount: 'drop', z: 5 },
+  COOLER: { src: '/slot-board/iso/cooler.svg', x: 30.6, y: 25, w: 16.25, mount: 'drop', z: 6 }
+};
+
 // 목표 이미지처럼 메인보드의 실제 장착 위치가 먼저 읽히도록 잡은 기본 좌표(%).
 // 관리자 저장 좌표가 있으면 이 좌표는 fallback으로만 사용된다.
 export const SLOT_CONFIGS: SlotConfig[] = [
