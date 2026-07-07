@@ -24,3 +24,7 @@ buildgraph-before-*.sql
 .devcontainer/devcontainer-lock.json
 *.tsbuildinfo
 .claude
+.agents
+.codex
+DESIGN.md
+CLAUDE.md
