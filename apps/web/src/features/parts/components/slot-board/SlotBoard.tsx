@@ -444,8 +444,8 @@ function SlotBoardEdges({
 type Box = { x: number; y: number; w: number; h: number };
 type Point = { x: number; y: number };
 
-// 보드 기판 사각형(아트 56..154 × 20..97)의 실제 중심 — 실장 상태 점·bow 바깥 방향·꽂힘 모션의 기준.
-const BOARD_CENTER: Point = { x: 65.6, y: 58.5 };
+// 등각 씬 트레이 다이아몬드(1600×840 아트의 중심 820,475)의 컨테이너 % 중심 — 실장 상태 점·bow 바깥 방향의 기준.
+const BOARD_CENTER: Point = { x: 51, y: 56.5 };
 
 function boxCenter(box: Box): Point {
   return { x: box.x + box.w / 2, y: box.y + box.h / 2 };

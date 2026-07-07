@@ -1,0 +1,218 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="1080" viewBox="0 0 1440 1080" role="img" aria-labelledby="title desc">
+  <title id="title">/self-quote step focused UI proposal</title>
+  <desc id="desc">가로 견적 체크리스트가 구성 관계도 위에 있고, 선택한 1단계 CPU 화면이 전체 작업 영역을 차지하는 UI 시안</desc>
+  <defs>
+    <style>
+      .bg { fill: #f6f7f9; }
+      .surface { fill: #ffffff; }
+      .soft { fill: #f8fafc; }
+      .blue-soft { fill: #eff6ff; }
+      .green-soft { fill: #ecfdf5; }
+      .ink { fill: #111827; }
+      .muted { fill: #475569; }
+      .subtle { fill: #64748b; }
+      .faint { fill: #94a3b8; }
+      .line { stroke: #e4e7ec; }
+      .blue { fill: #2563eb; }
+      .green { fill: #16a34a; }
+      .amber { fill: #f59e0b; }
+      .text { font-family: "Noto Sans KR", "Pretendard", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+      .h1 { font-size: 22px; font-weight: 900; letter-spacing: -0.01em; }
+      .h2 { font-size: 17px; font-weight: 900; letter-spacing: -0.01em; }
+      .h3 { font-size: 15px; font-weight: 900; }
+      .body { font-size: 13px; font-weight: 700; }
+      .small { font-size: 11px; font-weight: 800; }
+      .tiny { font-size: 10px; font-weight: 800; }
+      .panel { fill: #ffffff; stroke: #e4e7ec; stroke-width: 1; }
+      .card { fill: #ffffff; stroke: #e4e7ec; stroke-width: 1; }
+      .shadow { filter: drop-shadow(0 6px 8px rgba(17,24,39,0.06)); }
+    </style>
+  </defs>
+
+  <rect class="bg" width="1440" height="1080" />
+
+  <!-- App chrome -->
+  <rect x="0" y="0" width="1440" height="64" class="surface" />
+  <line x1="0" y1="64" x2="1440" y2="64" class="line" />
+  <text x="48" y="39" class="text h2 ink">BuildGraph AI</text>
+  <text x="205" y="39" class="text small subtle">추천</text>
+  <text x="270" y="39" class="text small blue">셀프 견적</text>
+  <text x="360" y="39" class="text small subtle">내 견적함</text>
+  <rect x="1226" y="18" width="166" height="30" rx="8" fill="#111827" />
+  <text x="1261" y="38" class="text small" fill="#ffffff">내 견적함 저장</text>
+
+  <g transform="translate(48 88)">
+    <!-- Header -->
+    <g>
+      <rect x="0" y="0" width="1344" height="56" rx="10" class="surface" />
+      <text x="18" y="35" class="text h1 ink">셀프 견적 · 단계별 구성</text>
+      <text x="238" y="35" class="text body subtle">한 단계가 화면 전체를 차지하고, 완료 후 다음 단계로 넘어갑니다</text>
+      <rect x="1098" y="13" width="108" height="30" rx="999" fill="#eff6ff" stroke="#bfdbfe" />
+      <text x="1120" y="33" class="text tiny blue">1/8 진행 중</text>
+      <rect x="1220" y="13" width="104" height="30" rx="999" fill="#ffffff" stroke="#e4e7ec" />
+      <text x="1240" y="33" class="text tiny subtle">총액 0원</text>
+    </g>
+
+    <!-- Horizontal checklist above graph and step UI -->
+    <g transform="translate(0 76)">
+      <rect width="1344" height="160" rx="10" class="surface shadow" />
+      <text x="20" y="33" class="text h2 ink">견적 체크리스트</text>
+      <text x="150" y="33" class="text body subtle">현재 선택한 단계가 아래 전체 작업 화면을 바꿉니다</text>
+      <line x1="54" y1="94" x2="1290" y2="94" stroke="#cbd5e1" stroke-width="3" />
+      <line x1="54" y1="94" x2="54" y2="94" stroke="#2563eb" stroke-width="4" />
+
+      <g transform="translate(20 58)">
+        <rect width="150" height="82" rx="8" fill="#eff6ff" stroke="#2563eb" stroke-width="3" />
+        <circle cx="28" cy="36" r="16" class="blue" />
+        <text x="23" y="41" class="text small" fill="#ffffff">1</text>
+        <text x="56" y="34" class="text small blue">CPU</text>
+        <text x="56" y="58" class="text tiny blue">현재 단계</text>
+      </g>
+      <g transform="translate(184 58)">
+        <rect width="150" height="82" rx="8" fill="#ffffff" stroke="#e4e7ec" />
+        <circle cx="28" cy="36" r="15" fill="#ffffff" stroke="#cbd5e1" stroke-width="2" />
+        <text x="23" y="41" class="text small faint">2</text>
+        <text x="56" y="34" class="text small muted">메인보드</text>
+        <text x="56" y="58" class="text tiny subtle">CPU 선택 후</text>
+      </g>
+      <g transform="translate(348 58)">
+        <rect width="150" height="82" rx="8" fill="#ffffff" stroke="#e4e7ec" />
+        <circle cx="28" cy="36" r="15" fill="#ffffff" stroke="#cbd5e1" stroke-width="2" />
+        <text x="23" y="41" class="text small faint">3</text>
+        <text x="56" y="34" class="text small muted">RAM</text>
+        <text x="56" y="58" class="text tiny subtle">대기</text>
+      </g>
+      <g transform="translate(512 58)">
+        <rect width="150" height="82" rx="8" fill="#ffffff" stroke="#e4e7ec" />
+        <circle cx="28" cy="36" r="15" fill="#ffffff" stroke="#cbd5e1" stroke-width="2" />
+        <text x="23" y="41" class="text small faint">4</text>
+        <text x="56" y="34" class="text small muted">GPU</text>
+        <text x="56" y="58" class="text tiny subtle">대기</text>
+      </g>
+      <g transform="translate(676 58)">
+        <rect width="150" height="82" rx="8" fill="#ffffff" stroke="#e4e7ec" />
+        <circle cx="28" cy="36" r="15" fill="#ffffff" stroke="#cbd5e1" stroke-width="2" />
+        <text x="23" y="41" class="text small faint">5</text>
+        <text x="56" y="34" class="text small muted">SSD</text>
+        <text x="56" y="58" class="text tiny subtle">대기</text>
+      </g>
+      <g transform="translate(840 58)">
+        <rect width="150" height="82" rx="8" fill="#ffffff" stroke="#e4e7ec" />
+        <circle cx="28" cy="36" r="15" fill="#ffffff" stroke="#cbd5e1" stroke-width="2" />
+        <text x="23" y="41" class="text small faint">6</text>
+        <text x="56" y="34" class="text small muted">파워</text>
+        <text x="56" y="58" class="text tiny subtle">대기</text>
+      </g>
+      <g transform="translate(1004 58)">
+        <rect width="150" height="82" rx="8" fill="#ffffff" stroke="#e4e7ec" />
+        <circle cx="28" cy="36" r="15" fill="#ffffff" stroke="#cbd5e1" stroke-width="2" />
+        <text x="23" y="41" class="text small faint">7</text>
+        <text x="56" y="34" class="text small muted">케이스</text>
+        <text x="56" y="58" class="text tiny subtle">대기</text>
+      </g>
+      <g transform="translate(1168 58)">
+        <rect width="156" height="82" rx="8" fill="#ffffff" stroke="#e4e7ec" />
+        <circle cx="28" cy="36" r="15" fill="#ffffff" stroke="#cbd5e1" stroke-width="2" />
+        <text x="23" y="41" class="text small faint">8</text>
+        <text x="56" y="34" class="text small muted">쿨러</text>
+        <text x="56" y="58" class="text tiny subtle">대기</text>
+      </g>
+    </g>
+
+    <!-- Full step workspace -->
+    <g transform="translate(0 256)">
+      <rect width="1344" height="664" rx="10" class="surface shadow" />
+      <rect x="0" y="0" width="1344" height="72" rx="10" class="blue-soft" />
+      <line x1="0" y1="72" x2="1344" y2="72" class="line" />
+      <text x="24" y="32" class="text h2 blue">1단계: CPU를 선택해 주세요</text>
+      <text x="24" y="55" class="text body muted">이 단계에서는 CPU 후보, 선택 기준, 구성 관계도가 모두 CPU 중심으로 바뀝니다.</text>
+      <rect x="1138" y="20" width="80" height="32" rx="8" fill="#ffffff" stroke="#bfdbfe" />
+      <text x="1162" y="41" class="text small blue">건너뛰기</text>
+      <rect x="1230" y="20" width="90" height="32" rx="8" fill="#111827" />
+      <text x="1256" y="41" class="text small" fill="#ffffff">AI 추천</text>
+
+      <!-- Step-specific controls -->
+      <g transform="translate(24 96)">
+        <rect width="248" height="260" rx="10" class="panel" />
+        <text x="18" y="30" class="text h3 ink">CPU 선택 기준</text>
+        <rect x="18" y="52" width="212" height="36" rx="8" fill="#111827" />
+        <text x="38" y="75" class="text small" fill="#ffffff">게이밍 우선</text>
+        <rect x="18" y="100" width="212" height="36" rx="8" fill="#ffffff" stroke="#e4e7ec" />
+        <text x="38" y="123" class="text small muted">영상 편집 우선</text>
+        <rect x="18" y="148" width="212" height="36" rx="8" fill="#ffffff" stroke="#e4e7ec" />
+        <text x="38" y="171" class="text small muted">가성비 우선</text>
+        <line x1="18" y1="205" x2="230" y2="205" class="line" />
+        <text x="18" y="231" class="text small subtle">예산 범위</text>
+        <rect x="88" y="214" width="142" height="30" rx="8" fill="#f8fafc" stroke="#e4e7ec" />
+        <text x="110" y="234" class="text tiny muted">20만 ~ 60만원</text>
+      </g>
+
+      <!-- Candidate list fills main area -->
+      <g transform="translate(296 96)">
+        <rect width="1024" height="260" rx="10" class="panel" />
+        <text x="18" y="31" class="text h3 ink">CPU 후보</text>
+        <text x="88" y="31" class="text body subtle">카드를 선택하면 2단계 메인보드로 넘어갑니다</text>
+
+        <g transform="translate(18 56)">
+          <rect width="314" height="176" rx="10" fill="#eff6ff" stroke="#2563eb" stroke-width="2" />
+          <rect x="18" y="18" width="74" height="74" rx="10" fill="#dbeafe" />
+          <text x="36" y="62" class="text h2 blue">CPU</text>
+          <text x="112" y="38" class="text h3 ink">Ryzen 7 7800X3D</text>
+          <text x="112" y="64" class="text small muted">게이밍 최우선 · AM5</text>
+          <rect x="112" y="82" width="78" height="24" rx="999" fill="#ecfdf5" stroke="#bbf7d0" />
+          <text x="132" y="98" class="text tiny" fill="#166534">추천</text>
+          <text x="112" y="134" class="text h3 ink">489,000원</text>
+          <rect x="214" y="120" width="80" height="36" rx="8" fill="#2563eb" />
+          <text x="235" y="143" class="text small" fill="#ffffff">선택</text>
+        </g>
+
+        <g transform="translate(354 56)">
+          <rect width="314" height="176" rx="10" class="card" />
+          <rect x="18" y="18" width="74" height="74" rx="10" fill="#e2e8f0" />
+          <text x="36" y="62" class="text h2 muted">CPU</text>
+          <text x="112" y="38" class="text h3 ink">Ryzen 5 7600</text>
+          <text x="112" y="64" class="text small muted">가성비 · AM5</text>
+          <rect x="112" y="82" width="94" height="24" rx="999" fill="#f8fafc" stroke="#e4e7ec" />
+          <text x="130" y="98" class="text tiny subtle">예산 절감</text>
+          <text x="112" y="134" class="text h3 ink">219,000원</text>
+          <rect x="214" y="120" width="80" height="36" rx="8" fill="#ffffff" stroke="#111827" />
+          <text x="235" y="143" class="text small ink">선택</text>
+        </g>
+
+        <g transform="translate(690 56)">
+          <rect width="314" height="176" rx="10" class="card" />
+          <rect x="18" y="18" width="74" height="74" rx="10" fill="#e2e8f0" />
+          <text x="36" y="62" class="text h2 muted">CPU</text>
+          <text x="112" y="38" class="text h3 ink">Core i7-14700F</text>
+          <text x="112" y="64" class="text small muted">멀티코어 우선 · LGA1700</text>
+          <rect x="112" y="82" width="94" height="24" rx="999" fill="#fff7ed" stroke="#fed7aa" />
+          <text x="130" y="98" class="text tiny" fill="#9a3412">보드 주의</text>
+          <text x="112" y="134" class="text h3 ink">439,000원</text>
+          <rect x="214" y="120" width="80" height="36" rx="8" fill="#ffffff" stroke="#111827" />
+          <text x="235" y="143" class="text small ink">선택</text>
+        </g>
+      </g>
+
+      <!-- Checklist is above this graph; graph is now step-aware and under the step work area -->
+      <g transform="translate(24 384)">
+        <rect width="1296" height="252" rx="10" class="panel" />
+        <rect x="0" y="0" width="1296" height="44" rx="10" class="soft" />
+        <line x1="0" y1="44" x2="1296" y2="44" class="line" />
+        <text x="18" y="28" class="text h3 ink">구성 관계도</text>
+        <text x="112" y="28" class="text small subtle">현재 단계: CPU 소켓만 활성화, 나머지 슬롯은 대기 상태</text>
+
+        <rect x="34" y="72" width="1228" height="144" rx="10" fill="#232c3a" stroke="#3f4c60" />
+        <rect x="410" y="104" width="192" height="82" rx="8" fill="#eff6ff" stroke="#2563eb" stroke-width="3" />
+        <text x="432" y="134" class="text h3 blue">1. CPU 소켓</text>
+        <text x="432" y="163" class="text small muted">선택하면 여기에 장착됩니다</text>
+
+        <rect x="650" y="104" width="152" height="82" rx="8" fill="#ffffff" opacity="0.2" stroke="#94a3b8" stroke-dasharray="6 5" />
+        <text x="672" y="136" class="text small" fill="#cbd5e1">RAM 대기</text>
+        <rect x="250" y="104" width="126" height="82" rx="8" fill="#ffffff" opacity="0.2" stroke="#94a3b8" stroke-dasharray="6 5" />
+        <text x="272" y="136" class="text small" fill="#cbd5e1">보드 대기</text>
+        <rect x="430" y="202" width="300" height="26" rx="999" fill="#eff6ff" stroke="#bfdbfe" />
+        <text x="464" y="220" class="text tiny blue">CPU 선택 후 2단계 메인보드 후보가 전체 화면으로 열립니다</text>
+      </g>
+    </g>
+  </g>
+</svg>

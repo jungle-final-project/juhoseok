@@ -605,9 +605,9 @@ test('keeps fixed placement coordinates even when the graph response carries sav
 
   // 등각 씬은 배경 아트와 콜아웃 위치가 맞아야 하므로 배치가 고정이다 —
   // 그래프 응답에 저장 좌표가 있어도 무시한다(구 관리자 드래그 배치는 이 보드에서 미사용).
-  await expect(page.getByTestId('slot-GPU')).toHaveAttribute('style', /--sx:\s*61%;\s*--sy:\s*53%/);
-  await expect(page.getByTestId('slot-PSU')).toHaveAttribute('style', /--sx:\s*58%;\s*--sy:\s*78%/);
-  await expect(page.getByTestId('slot-CPU')).toHaveAttribute('style', /--sx:\s*9%;\s*--sy:\s*6%/);
+  await expect(page.getByTestId('slot-GPU')).toHaveAttribute('style', /--sx:\s*24%;\s*--sy:\s*84%/);
+  await expect(page.getByTestId('slot-PSU')).toHaveAttribute('style', /--sx:\s*76%;\s*--sy:\s*86%/);
+  await expect(page.getByTestId('slot-CPU')).toHaveAttribute('style', /--sx:\s*2%;\s*--sy:\s*3%/);
 });
 
 test('shows graph edge labels on the fallback topology relationships', async ({ page }) => {

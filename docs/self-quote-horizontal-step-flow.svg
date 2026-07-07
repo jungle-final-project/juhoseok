@@ -1,0 +1,250 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="1040" viewBox="0 0 1440 1040" role="img" aria-labelledby="title desc">
+  <title id="title">/self-quote horizontal step UI proposal</title>
+  <desc id="desc">셀프 견적 구성 관계도 아래에 다음 선택 안내와 가로 견적 체크리스트를 배치한 UI 시안</desc>
+  <defs>
+    <style>
+      .bg { fill: #f6f7f9; }
+      .surface { fill: #ffffff; }
+      .surface-soft { fill: #eff6ff; }
+      .surface-deep { fill: #f8fafc; }
+      .ink { fill: #111827; }
+      .muted { fill: #475569; }
+      .subtle { fill: #64748b; }
+      .line { stroke: #e4e7ec; }
+      .blue { fill: #2563eb; }
+      .blue-stroke { stroke: #2563eb; }
+      .green { fill: #16a34a; }
+      .green-soft { fill: #ecfdf5; }
+      .green-stroke { stroke: #86efac; }
+      .amber { fill: #f59e0b; }
+      .red { fill: #ef4444; }
+      .text { font-family: "Noto Sans KR", "Pretendard", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+      .h1 { font-size: 21px; font-weight: 900; letter-spacing: -0.01em; }
+      .h2 { font-size: 16px; font-weight: 900; letter-spacing: -0.01em; }
+      .body { font-size: 13px; font-weight: 700; }
+      .small { font-size: 11px; font-weight: 800; }
+      .tiny { font-size: 10px; font-weight: 800; }
+      .card { fill: #ffffff; stroke: #e4e7ec; stroke-width: 1; }
+      .panel { fill: #ffffff; stroke: #e4e7ec; stroke-width: 1; }
+      .dash { stroke-dasharray: 6 5; }
+      .shadow { filter: drop-shadow(0 6px 8px rgba(17,24,39,0.06)); }
+    </style>
+  </defs>
+
+  <rect class="bg" width="1440" height="1040" />
+
+  <!-- App chrome -->
+  <rect x="0" y="0" width="1440" height="64" class="surface" />
+  <line x1="0" y1="64" x2="1440" y2="64" class="line" />
+  <text x="48" y="39" class="text h2 ink">BuildGraph AI</text>
+  <text x="205" y="39" class="text small subtle">추천</text>
+  <text x="270" y="39" class="text small blue">셀프 견적</text>
+  <text x="360" y="39" class="text small subtle">내 견적함</text>
+  <rect x="1226" y="18" width="166" height="30" rx="8" fill="#111827" />
+  <text x="1261" y="38" class="text small" fill="#ffffff">내 견적함 저장</text>
+
+  <!-- Main frame -->
+  <g transform="translate(48 92)">
+    <g>
+      <rect x="0" y="0" width="1344" height="48" rx="10" class="surface" />
+      <text x="16" y="31" class="text h1 ink">셀프 견적 · 구성 관계도</text>
+      <text x="250" y="31" class="text body subtle">슬롯을 눌러 후보를 확인하고 교체하세요</text>
+      <rect x="1070" y="10" width="86" height="28" rx="999" fill="#ecfdf5" stroke="#bbf7d0" />
+      <circle cx="1090" cy="24" r="4" class="green" />
+      <text x="1102" y="28" class="text tiny" fill="#166534">6/8 완료</text>
+      <rect x="1170" y="10" width="154" height="28" rx="999" fill="#fff7ed" stroke="#fed7aa" />
+      <text x="1190" y="28" class="text tiny" fill="#9a3412">총 2,135,000원</text>
+    </g>
+
+    <!-- Summary strip -->
+    <g transform="translate(0 68)">
+      <rect width="1344" height="72" rx="10" class="surface" />
+      <line x1="252" y1="16" x2="252" y2="56" class="line" />
+      <line x1="504" y1="16" x2="504" y2="56" class="line" />
+      <line x1="756" y1="16" x2="756" y2="56" class="line" />
+      <line x1="1008" y1="16" x2="1008" y2="56" class="line" />
+      <text x="20" y="28" class="text tiny subtle">선택 품목</text>
+      <text x="20" y="51" class="text h2 ink">6개 장착</text>
+      <text x="272" y="28" class="text tiny subtle">호환 상태</text>
+      <text x="272" y="51" class="text h2" fill="#166534">PASS 5 · WARN 1</text>
+      <text x="524" y="28" class="text tiny subtle">다음 작업</text>
+      <text x="524" y="51" class="text h2 blue">쿨러 선택</text>
+      <text x="776" y="28" class="text tiny subtle">저장 상태</text>
+      <text x="776" y="51" class="text h2 ink">브라우저 임시 견적</text>
+      <text x="1028" y="28" class="text tiny subtle">작업 방식</text>
+      <text x="1028" y="51" class="text h2 ink">가이드형, 강제 아님</text>
+    </g>
+
+    <!-- Main content: board + selected stage panel -->
+    <g transform="translate(0 164)">
+      <!-- Board panel -->
+      <rect x="0" y="0" width="880" height="520" rx="10" class="panel shadow" />
+      <rect x="0" y="0" width="880" height="44" rx="10" class="surface-deep" />
+      <line x1="0" y1="44" x2="880" y2="44" class="line" />
+      <text x="18" y="28" class="text h2 ink">구성 관계도 — 부품 간 호환 상태</text>
+      <g transform="translate(602 18)">
+        <line x1="0" y1="0" x2="28" y2="0" stroke="#16a34a" stroke-width="4" />
+        <text x="36" y="4" class="text tiny subtle">호환 가능</text>
+        <line x1="110" y1="0" x2="138" y2="0" stroke="#f59e0b" stroke-width="4" />
+        <text x="146" y="4" class="text tiny subtle">주의</text>
+        <line x1="202" y1="0" x2="230" y2="0" stroke="#94a3b8" stroke-width="3" stroke-dasharray="5 4" />
+        <text x="238" y="4" class="text tiny subtle">미장착</text>
+      </g>
+
+      <!-- Abstract board art -->
+      <rect x="60" y="86" width="760" height="380" rx="10" fill="#232c3a" stroke="#3f4c60" />
+      <circle cx="92" cy="118" r="4" fill="#141a24" stroke="#54637a" />
+      <circle cx="788" cy="118" r="4" fill="#141a24" stroke="#54637a" />
+      <circle cx="92" cy="434" r="4" fill="#141a24" stroke="#54637a" />
+      <circle cx="788" cy="434" r="4" fill="#141a24" stroke="#54637a" />
+
+      <!-- Relationship lines -->
+      <path d="M238 384 C 170 416, 144 356, 132 322" fill="none" stroke="#16a34a" stroke-width="4" />
+      <path d="M410 228 C 490 200, 548 214, 616 244" fill="none" stroke="#f59e0b" stroke-width="4" />
+      <path d="M466 382 C 536 382, 604 386, 688 404" fill="none" stroke="#16a34a" stroke-width="4" />
+      <path d="M316 180 C 330 138, 366 120, 430 112" fill="none" stroke="#94a3b8" stroke-width="3" stroke-dasharray="7 6" />
+
+      <!-- Slots -->
+      <g>
+        <rect x="116" y="124" width="196" height="116" rx="8" fill="#ecfdf5" stroke="#86efac" stroke-width="2" />
+        <text x="132" y="149" class="text small" fill="#166534">케이스</text>
+        <text x="132" y="215" class="text body ink">Fractal Pop Air</text>
+      </g>
+      <g>
+        <rect x="352" y="150" width="170" height="110" rx="8" fill="#ecfdf5" stroke="#86efac" stroke-width="2" />
+        <text x="368" y="175" class="text small" fill="#166534">CPU</text>
+        <text x="368" y="236" class="text body ink">Ryzen 7 7800X3D</text>
+      </g>
+      <g>
+        <rect x="584" y="124" width="180" height="132" rx="8" fill="#ecfdf5" stroke="#86efac" stroke-width="2" />
+        <text x="600" y="149" class="text small" fill="#166534">RAM</text>
+        <text x="600" y="231" class="text body ink">DDR5 32GB</text>
+      </g>
+      <g>
+        <rect x="226" y="322" width="310" height="72" rx="8" fill="#ecfdf5" stroke="#86efac" stroke-width="2" />
+        <text x="242" y="348" class="text small" fill="#166534">GPU</text>
+        <text x="242" y="377" class="text body ink">RTX 4070 Super</text>
+      </g>
+      <g>
+        <rect x="612" y="348" width="166" height="84" rx="8" fill="#fef3c7" stroke="#f59e0b" stroke-width="2" />
+        <text x="628" y="374" class="text small" fill="#92400e">SSD</text>
+        <text x="628" y="407" class="text body ink">NVMe 1TB</text>
+      </g>
+      <g>
+        <rect x="112" y="292" width="118" height="112" rx="8" fill="#ecfdf5" stroke="#86efac" stroke-width="2" />
+        <text x="128" y="318" class="text small" fill="#166534">파워</text>
+        <text x="128" y="379" class="text body ink">750W</text>
+      </g>
+      <g>
+        <rect x="392" y="76" width="210" height="56" rx="8" fill="#eff6ff" stroke="#2563eb" stroke-width="3" />
+        <text x="410" y="101" class="text small blue">8. 쿨러</text>
+        <text x="410" y="121" class="text tiny subtle">다음 선택 슬롯</text>
+      </g>
+
+      <!-- Selected candidate panel -->
+      <rect x="908" y="0" width="436" height="520" rx="10" class="panel shadow" />
+      <rect x="908" y="0" width="436" height="44" rx="10" class="surface-deep" />
+      <line x1="908" y1="44" x2="1344" y2="44" class="line" />
+      <text x="926" y="28" class="text h2 ink">선택 단계 UI</text>
+      <text x="1040" y="28" class="text small blue">쿨러 후보</text>
+      <rect x="928" y="68" width="396" height="78" rx="8" fill="#eff6ff" stroke="#bfdbfe" />
+      <text x="946" y="96" class="text h2 blue">8. 쿨러를 선택해 주세요</text>
+      <text x="946" y="122" class="text body muted">가로 단계에서 쿨러를 누르면 이 패널이 열리고, 선택 후 견적이 완료됩니다.</text>
+
+      <g transform="translate(928 170)">
+        <rect width="396" height="88" rx="8" class="card" />
+        <rect x="16" y="18" width="52" height="52" rx="8" fill="#e0f2fe" />
+        <text x="84" y="38" class="text body ink">Thermalright Peerless Assassin</text>
+        <text x="84" y="62" class="text small subtle">공랭 · AM5 지원 · 높이 155mm</text>
+        <text x="320" y="52" class="text body ink">45,000원</text>
+      </g>
+      <g transform="translate(928 272)">
+        <rect width="396" height="88" rx="8" class="card" />
+        <rect x="16" y="18" width="52" height="52" rx="8" fill="#e0f2fe" />
+        <text x="84" y="38" class="text body ink">DeepCool AK400 Digital</text>
+        <text x="84" y="62" class="text small subtle">공랭 · 케이스 높이 여유 PASS</text>
+        <text x="320" y="52" class="text body ink">42,000원</text>
+      </g>
+      <g transform="translate(928 374)">
+        <rect width="396" height="88" rx="8" fill="#f8fafc" stroke="#e4e7ec" />
+        <rect x="16" y="18" width="52" height="52" rx="8" fill="#e2e8f0" />
+        <text x="84" y="38" class="text body muted">360mm 수랭 쿨러</text>
+        <text x="84" y="62" class="text small subtle">선택 불가 · 케이스 라디에이터 공간 부족</text>
+        <text x="318" y="52" class="text body subtle">129,000원</text>
+      </g>
+    </g>
+
+    <!-- Horizontal guide and checklist under board -->
+    <g transform="translate(0 708)">
+      <rect width="1344" height="232" rx="10" class="surface shadow" />
+      <rect x="20" y="20" width="1304" height="54" rx="8" class="surface-soft" stroke="#bfdbfe" />
+      <text x="42" y="54" class="text h2 blue">다음: 8. 쿨러를 선택해 주세요</text>
+      <rect x="1130" y="31" width="172" height="32" rx="8" fill="#2563eb" />
+      <text x="1172" y="52" class="text small" fill="#ffffff">쿨러 후보 열기</text>
+
+      <text x="22" y="107" class="text h2 ink">견적 체크리스트</text>
+      <text x="142" y="107" class="text body subtle">세로 목록 대신 현재 흐름을 한 줄로 보고, 원하는 단계를 바로 선택합니다.</text>
+
+      <!-- Stepper line -->
+      <line x1="58" y1="156" x2="1286" y2="156" stroke="#cbd5e1" stroke-width="3" />
+      <line x1="58" y1="156" x2="1076" y2="156" stroke="#16a34a" stroke-width="4" />
+
+      <g transform="translate(20 126)">
+        <rect width="148" height="78" rx="8" class="green-soft" stroke="#86efac" />
+        <circle cx="26" cy="30" r="15" class="green" />
+        <text x="21" y="35" class="text small" fill="#ffffff">1</text>
+        <text x="52" y="28" class="text small" fill="#166534">CPU</text>
+        <text x="52" y="51" class="text tiny" fill="#166534">완료 · 7800X3D</text>
+      </g>
+      <g transform="translate(184 126)">
+        <rect width="148" height="78" rx="8" class="green-soft" stroke="#86efac" />
+        <circle cx="26" cy="30" r="15" class="green" />
+        <text x="21" y="35" class="text small" fill="#ffffff">2</text>
+        <text x="52" y="28" class="text small" fill="#166534">메인보드</text>
+        <text x="52" y="51" class="text tiny" fill="#166534">완료 · B650</text>
+      </g>
+      <g transform="translate(348 126)">
+        <rect width="148" height="78" rx="8" class="green-soft" stroke="#86efac" />
+        <circle cx="26" cy="30" r="15" class="green" />
+        <text x="21" y="35" class="text small" fill="#ffffff">3</text>
+        <text x="52" y="28" class="text small" fill="#166534">RAM</text>
+        <text x="52" y="51" class="text tiny" fill="#166534">완료 · 32GB</text>
+      </g>
+      <g transform="translate(512 126)">
+        <rect width="148" height="78" rx="8" class="green-soft" stroke="#86efac" />
+        <circle cx="26" cy="30" r="15" class="green" />
+        <text x="21" y="35" class="text small" fill="#ffffff">4</text>
+        <text x="52" y="28" class="text small" fill="#166534">GPU</text>
+        <text x="52" y="51" class="text tiny" fill="#166534">완료 · RTX 4070</text>
+      </g>
+      <g transform="translate(676 126)">
+        <rect width="148" height="78" rx="8" fill="#fff7ed" stroke="#fed7aa" />
+        <circle cx="26" cy="30" r="15" class="amber" />
+        <text x="21" y="35" class="text small" fill="#ffffff">5</text>
+        <text x="52" y="28" class="text small" fill="#92400e">SSD</text>
+        <text x="52" y="51" class="text tiny" fill="#92400e">주의 · 슬롯 확인</text>
+      </g>
+      <g transform="translate(840 126)">
+        <rect width="148" height="78" rx="8" class="green-soft" stroke="#86efac" />
+        <circle cx="26" cy="30" r="15" class="green" />
+        <text x="21" y="35" class="text small" fill="#ffffff">6</text>
+        <text x="52" y="28" class="text small" fill="#166534">파워</text>
+        <text x="52" y="51" class="text tiny" fill="#166534">완료 · 750W</text>
+      </g>
+      <g transform="translate(1004 126)">
+        <rect width="148" height="78" rx="8" class="green-soft" stroke="#86efac" />
+        <circle cx="26" cy="30" r="15" class="green" />
+        <text x="21" y="35" class="text small" fill="#ffffff">7</text>
+        <text x="52" y="28" class="text small" fill="#166534">케이스</text>
+        <text x="52" y="51" class="text tiny" fill="#166534">완료 · ATX</text>
+      </g>
+      <g transform="translate(1168 126)">
+        <rect width="156" height="78" rx="8" fill="#eff6ff" stroke="#2563eb" stroke-width="3" />
+        <circle cx="28" cy="30" r="16" class="blue" />
+        <text x="23" y="35" class="text small" fill="#ffffff">8</text>
+        <text x="56" y="28" class="text small blue">쿨러</text>
+        <text x="56" y="51" class="text tiny blue">다음 선택</text>
+      </g>
+    </g>
+  </g>
+</svg>

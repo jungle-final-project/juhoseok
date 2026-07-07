@@ -53,15 +53,17 @@ export const SLOT_ISO_ART: Record<PartCategory, SlotIsoArt> = {
 
 // SelfQuote 관계도 전용 콜아웃 좌표. AdminBuildGraphLayoutsPage의 편집 좌표와 분리해
 // 기존 관리자 배치 기능을 건드리지 않는다.
+// 등각 씬(트레이 다이아몬드 + PCB + 부품 아트)이 중앙을 차지하므로 카드는 씬을 가리지 않게
+// 빈 둘레로 펼친다 — 상단 띠(CPU·쿨러·RAM·SSD)는 각 실장점 바로 위, 하단 띠(케이스·GPU·보드·파워)는 그 아래.
 export const SLOT_BOARD_ISO_CALLOUT_LAYOUTS: Record<PartCategory, SlotConfig['layout']> = {
-  CPU: { x: 9, y: 6, w: 23, h: 18 },
-  RAM: { x: 43, y: 8, w: 18, h: 18 },
-  STORAGE: { x: 74, y: 25, w: 20, h: 17 },
-  COOLER: { x: 9, y: 30, w: 23, h: 17 },
-  MOTHERBOARD: { x: 31, y: 76, w: 20, h: 15 },
-  GPU: { x: 61, y: 53, w: 34, h: 18 },
-  PSU: { x: 58, y: 78, w: 25, h: 16 },
-  CASE: { x: 8, y: 76, w: 20, h: 16 }
+  CPU: { x: 2, y: 3, w: 20, h: 16 },
+  RAM: { x: 46, y: 2, w: 18, h: 16 },
+  STORAGE: { x: 66, y: 3, w: 20, h: 16 },
+  COOLER: { x: 24, y: 2, w: 20, h: 15 },
+  MOTHERBOARD: { x: 48, y: 86, w: 18, h: 12 },
+  GPU: { x: 24, y: 84, w: 22, h: 14 },
+  PSU: { x: 76, y: 86, w: 22, h: 12 },
+  CASE: { x: 2, y: 78, w: 20, h: 16 }
 };
 
 // 실장도(placement) 좌표계: 평면도 아트가 viewBox 0 0 160 100으로 그려지고
@@ -122,19 +124,20 @@ export const FALLBACK_EDGES: SlotEdgeConfig[] = [
   { from: 'MOTHERBOARD', to: 'CASE', label: '보드 규격', implied: true },
   // SSD는 보드 M.2 슬롯에 꽂힌다 — 슬롯 초과 판정은 SSD 실장 지점에 상태 점/사유로 표시한다(P1-2).
   { from: 'MOTHERBOARD', to: 'STORAGE', label: 'M.2 장착', implied: true },
-  // 도킹 부품 ↔ 보드/부품 관계 — 방사 배치라 대부분 짧은 직선이다.
-  // 파워(좌하)가 명판 바로 옆이라 메인보드 칸에 직결한다 — 보드 쪽 끝은 포트 패드로 그려진다.
+  // 도킹 부품 ↔ 보드/부품 관계 — 상·하단 띠에서 이웃끼리는 짧은 직선, 카드를 건너뛰는
+  // 관계만 곡선으로 띄워 다른 카드 뒤에 숨지 않게 한다.
+  // 하단 띠에서 파워 ↔ 메인보드 카드가 이웃이라 짧은 수평선 — 보드 쪽 끝은 포트 패드로 그려진다.
   { from: 'PSU', to: 'MOTHERBOARD', label: '24핀 전원' },
-  // 쿨러가 소켓 바로 위라 수직 단선 — 실제 장착 방향 그대로.
+  // 상단 띠의 이웃 수평선 (CPU 우측 ↔ 쿨러 좌측).
   { from: 'COOLER', to: 'CPU', label: '쿨러 장착' },
-  // 상단 회랑의 짧은 수평선 (쿨러 좌측 ↔ 케이스 우측).
-  { from: 'COOLER', to: 'CASE', label: '높이 여유' },
-  // 좌측 도킹 열을 잇는 세로선 (보드 밖).
-  { from: 'PSU', to: 'CASE', label: '파워 깊이' },
-  // 파워 우상단 ↔ GPU 좌측 — 좌측 거터의 짧은 사선. 선이 짧아 라벨은 아래 빈 거터로 내린다.
-  { from: 'GPU', to: 'PSU', label: '전력 여유', labelDx: 2, labelDy: 5 },
-  // 좌측 거터로 크게 돌아 올라간다 — 24핀 선과 교차하지 않도록 바깥으로 휜다.
-  { from: 'GPU', to: 'CASE', label: '장착 길이', bow: 20 }
+  // 쿨러(상단) ↔ 케이스(좌하) — 좌측 여백을 따라 내려가도록 바깥(좌측)으로 휜다.
+  { from: 'COOLER', to: 'CASE', label: '높이 여유', bow: 10 },
+  // 하단 띠 양끝 — GPU·보드 카드 위의 빈 바닥 띠로 떠서 지나가도록 안쪽(위)으로 휜다.
+  { from: 'PSU', to: 'CASE', label: '파워 깊이', bow: -20, labelT: 0.3 },
+  // 하단 띠에서 보드 카드를 건너뛴다 — 안쪽(위)으로 휘어 카드 뒤에 숨지 않게 한다.
+  { from: 'GPU', to: 'PSU', label: '전력 여유', bow: -14 },
+  // 좌하 모서리의 이웃 사선 — 짧아서 직선.
+  { from: 'GPU', to: 'CASE', label: '장착 길이' }
 ];
 
 export function slotConfigFor(category: string): SlotConfig | undefined {
