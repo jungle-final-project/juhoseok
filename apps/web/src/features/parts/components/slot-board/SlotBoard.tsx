@@ -16,6 +16,7 @@ import {
 } from './slotBoardConfig';
 
 const SLOT_BOARD_EDGES_VISIBLE_STORAGE_KEY = 'buildgraph.selfQuote.slotBoardEdgesVisible';
+const SLOT_BOARD_CARDS_VISIBLE_STORAGE_KEY = 'buildgraph.selfQuote.slotBoardCardsVisible';
 
 type SlotBoardProps = {
   items: QuoteDraftItem[];
@@ -42,6 +43,7 @@ export function SlotBoard({
   const problemDetailsByCategory = slotProblemDetailsByCategory(graph);
   const [activeProblemCategory, setActiveProblemCategory] = useState<PartCategory | null>(null);
   const [edgesVisible, setEdgesVisible] = useState(readSlotBoardEdgesVisible);
+  const [cardsVisible, setCardsVisible] = useState(readSlotBoardCardsVisible);
   // 카테고리별 장착 플래시를 보드 수준에서 계산해 카드(꽂힘 모션)와 관계선(draw-in·포트 점등)이 함께 반응한다.
   const flashingCategories = useAttachFlashByCategory(items);
   // 카드 ↔ 등각 부품 크로스 하이라이트 공유 상태 — 호버(우선) 또는 선택 슬롯이 스포트라이트 대상이 된다.
@@ -53,6 +55,10 @@ export function SlotBoard({
   useEffect(() => {
     writeSlotBoardEdgesVisible(edgesVisible);
   }, [edgesVisible]);
+
+  useEffect(() => {
+    writeSlotBoardCardsVisible(cardsVisible);
+  }, [cardsVisible]);
 
   useEffect(() => {
     if (activeProblemCategory && !problemDetailsByCategory.has(activeProblemCategory)) {
@@ -90,30 +96,20 @@ export function SlotBoard({
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-commerce-line px-4 py-2.5">
         <span className="text-xs font-black text-slate-700">구성 관계도 — 부품 간 호환 상태</span>
         <div className="flex items-center gap-3 text-[10px] font-bold text-slate-500">
-          <button
-            type="button"
-            role="switch"
-            aria-label="관계선 표시"
-            aria-checked={edgesVisible}
-            onClick={() => setEdgesVisible((visible) => !visible)}
-            className={`hidden items-center gap-1.5 rounded-full border px-2 py-1 text-[10px] font-black transition focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue lg:inline-flex ${
-              edgesVisible
-                ? 'border-blue-200 bg-blue-50 text-brand-blue'
-                : 'border-slate-200 bg-white text-slate-500 hover:border-slate-300'
-            }`}
-          >
-            <span
-              aria-hidden="true"
-              className={`relative h-3.5 w-6 rounded-full transition ${edgesVisible ? 'bg-brand-blue' : 'bg-slate-300'}`}
-            >
-              <span
-                className={`absolute top-0.5 h-2.5 w-2.5 rounded-full bg-white shadow-sm transition ${
-                  edgesVisible ? 'left-3' : 'left-0.5'
-                }`}
-              />
-            </span>
-            {edgesVisible ? '관계선 켜짐' : '관계선 꺼짐'}
-          </button>
+          <SlotBoardDisplaySwitch
+            label="관계선 표시"
+            checked={edgesVisible}
+            onToggle={() => setEdgesVisible((visible) => !visible)}
+            onText="관계선 켜짐"
+            offText="관계선 꺼짐"
+          />
+          <SlotBoardDisplaySwitch
+            label="부품 카드 표시"
+            checked={cardsVisible}
+            onToggle={() => setCardsVisible((visible) => !visible)}
+            onText="카드 켜짐"
+            offText="카드 꺼짐"
+          />
           <span className="flex items-center gap-1.5">
             <svg width="20" height="4" viewBox="0 0 20 4" aria-hidden="true"><line x1="0" y1="2" x2="20" y2="2" stroke="#16a34a" strokeWidth="3" /></svg>
             호환 가능
@@ -183,6 +179,7 @@ export function SlotBoard({
             isNext={nextCategory === slot.category}
             isFlashing={flashingCategories.has(slot.category)}
             isHovered={hoveredCategory === slot.category}
+            cardsVisible={cardsVisible}
             onHoverChange={setHoveredCategory}
             onSelect={() => onSlotSelect(slot.category)}
             onProblemOpen={openProblemDetail}
@@ -206,6 +203,47 @@ export function SlotBoard({
         ) : null}
       </div>
     </div>
+  );
+}
+
+function SlotBoardDisplaySwitch({
+  label,
+  checked,
+  onToggle,
+  onText,
+  offText
+}: {
+  label: string;
+  checked: boolean;
+  onToggle: () => void;
+  onText: string;
+  offText: string;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-label={label}
+      aria-checked={checked}
+      onClick={onToggle}
+      className={`hidden items-center gap-1.5 rounded-full border px-2 py-1 text-[10px] font-black transition focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue lg:inline-flex ${
+        checked
+          ? 'border-blue-200 bg-blue-50 text-brand-blue'
+          : 'border-slate-200 bg-white text-slate-500 hover:border-slate-300'
+      }`}
+    >
+      <span
+        aria-hidden="true"
+        className={`relative h-3.5 w-6 rounded-full transition ${checked ? 'bg-brand-blue' : 'bg-slate-300'}`}
+      >
+        <span
+          className={`absolute top-0.5 h-2.5 w-2.5 rounded-full bg-white shadow-sm transition ${
+            checked ? 'left-3' : 'left-0.5'
+          }`}
+        />
+      </span>
+      {checked ? onText : offText}
+    </button>
   );
 }
 
@@ -245,6 +283,7 @@ function BoardSlot({
   isNext,
   isFlashing,
   isHovered,
+  cardsVisible,
   onHoverChange,
   onSelect,
   onProblemOpen,
@@ -260,6 +299,7 @@ function BoardSlot({
   isNext: boolean;
   isFlashing: boolean;
   isHovered: boolean;
+  cardsVisible: boolean;
   onHoverChange: (category: PartCategory | null) => void;
   onSelect: () => void;
   onProblemOpen: (category: PartCategory) => void;
@@ -318,7 +358,7 @@ function BoardSlot({
         isFlashing ? 'slot-attach-flash' : ''
       } ${isNext && !isSelected ? 'slot-empty-pulse slot-hint-shimmer' : ''} ${
         filled && !isSelected ? statusPulseClass(slotStatus) : ''
-      } ${isHovered ? 'slot-card-hovered' : ''}`}
+      } ${isHovered ? 'slot-card-hovered' : ''} ${cardsVisible ? '' : 'lg:hidden'}`}
     >
       <button
         type="button"
@@ -1060,11 +1100,27 @@ function problemStatusRank(status: SlotProblemStatus) {
 }
 
 function readSlotBoardEdgesVisible() {
+  return readSlotBoardBooleanPreference(SLOT_BOARD_EDGES_VISIBLE_STORAGE_KEY);
+}
+
+function writeSlotBoardEdgesVisible(visible: boolean) {
+  writeSlotBoardBooleanPreference(SLOT_BOARD_EDGES_VISIBLE_STORAGE_KEY, visible);
+}
+
+function readSlotBoardCardsVisible() {
+  return readSlotBoardBooleanPreference(SLOT_BOARD_CARDS_VISIBLE_STORAGE_KEY);
+}
+
+function writeSlotBoardCardsVisible(visible: boolean) {
+  writeSlotBoardBooleanPreference(SLOT_BOARD_CARDS_VISIBLE_STORAGE_KEY, visible);
+}
+
+function readSlotBoardBooleanPreference(storageKey: string) {
   if (typeof window === 'undefined') {
     return true;
   }
   try {
-    const storedValue = window.localStorage.getItem(SLOT_BOARD_EDGES_VISIBLE_STORAGE_KEY);
+    const storedValue = window.localStorage.getItem(storageKey);
     if (storedValue === 'true') {
       return true;
     }
@@ -1077,12 +1133,12 @@ function readSlotBoardEdgesVisible() {
   }
 }
 
-function writeSlotBoardEdgesVisible(visible: boolean) {
+function writeSlotBoardBooleanPreference(storageKey: string, visible: boolean) {
   if (typeof window === 'undefined') {
     return;
   }
   try {
-    window.localStorage.setItem(SLOT_BOARD_EDGES_VISIBLE_STORAGE_KEY, visible ? 'true' : 'false');
+    window.localStorage.setItem(storageKey, visible ? 'true' : 'false');
   } catch {
     // localStorage가 차단된 환경에서는 표시 기본값만 유지한다.
   }

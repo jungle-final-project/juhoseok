@@ -837,6 +837,53 @@ test('toggles the slot board edge layer and persists the display preference', as
   await expect.poll(() => page.evaluate(() => localStorage.getItem('buildgraph.selfQuote.slotBoardEdgesVisible'))).toBe('true');
 });
 
+test('toggles the slot board card layer and keeps graph problem actions usable', async ({ page }) => {
+  await loginAsUser(page);
+
+  await page.route('**/api/build-graphs/resolve', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(problemGraphResponse()) });
+  });
+  await page.route('**/api/quote-drafts/current**', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(fullDraft) });
+  });
+  await page.route('**/api/parts**', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items: [], page: 0, size: 20, total: 0 }) });
+  });
+
+  await page.goto('/self-quote');
+
+  const cardToggle = page.getByRole('switch', { name: '부품 카드 표시' });
+  await expect(cardToggle).toBeVisible();
+  await expect(cardToggle).toHaveAttribute('aria-checked', 'true');
+  await expect(cardToggle).toContainText('카드 켜짐');
+  await expect(page.getByTestId('slot-GPU')).toBeVisible();
+
+  await cardToggle.click();
+  await expect(cardToggle).toHaveAttribute('aria-checked', 'false');
+  await expect(cardToggle).toContainText('카드 꺼짐');
+  await expect(page.getByTestId('slot-GPU')).not.toBeVisible();
+  await expect(page.getByTestId('iso-part-GPU')).toBeVisible();
+  await expect(page.getByTestId('iso-part-marker-GPU')).toBeVisible();
+  await page.getByRole('button', { name: 'GPU 문제 사유 보기' }).click();
+  await expect(page.getByTestId('slot-problem-popover')).toContainText('GPU 권장 정격 파워보다 PSU 용량이 부족합니다.');
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('slot-problem-popover')).toHaveCount(0);
+
+  await page.getByTestId('checklist-PSU').click();
+  await expect(page).toHaveURL('/self-quote?category=PSU');
+  await expect(page.getByTestId('slot-candidate-panel')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('buildgraph.selfQuote.slotBoardCardsVisible'))).toBe('false');
+
+  await page.reload();
+  await expect(page.getByRole('switch', { name: '부품 카드 표시' })).toHaveAttribute('aria-checked', 'false');
+  await expect(page.getByTestId('slot-GPU')).not.toBeVisible();
+
+  await page.getByRole('switch', { name: '부품 카드 표시' }).click();
+  await expect(page.getByRole('switch', { name: '부품 카드 표시' })).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByTestId('slot-GPU')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('buildgraph.selfQuote.slotBoardCardsVisible'))).toBe('true');
+});
+
 test('hides the edge display switch on mobile while keeping the slot board usable', async ({ page }) => {
   await loginAsUser(page);
   await page.setViewportSize({ width: 390, height: 844 });
@@ -853,6 +900,36 @@ test('hides the edge display switch on mobile while keeping the slot board usabl
   await expect(page.getByRole('switch', { name: '관계선 표시' })).toHaveCount(0);
   await expect(page.getByTestId('slot-board')).toBeVisible();
   await expect(page.getByTestId('slot-board-edges')).not.toBeVisible();
+  await expect.poll(async () => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBeTruthy();
+});
+
+test('hides the card display switch on mobile while keeping stored card preferences from hiding slots', async ({ page }) => {
+  await loginAsUser(page);
+  await page.addInitScript(() => {
+    localStorage.setItem('buildgraph.selfQuote.slotBoardCardsVisible', 'false');
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+
+  await page.route('**/api/quote-drafts/current**', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(fullDraft) });
+  });
+  await page.route('**/api/parts**', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ items: [candidatePart('part-mobile-card-candidate', 'GPU', '모바일 카드 후보 GPU')], page: 0, size: 20, total: 1 })
+    });
+  });
+
+  await page.goto('/self-quote');
+
+  await expect(page.getByRole('switch', { name: '부품 카드 표시' })).toHaveCount(0);
+  await expect(page.getByTestId('slot-board')).toBeVisible();
+  await expect(page.getByTestId('slot-GPU')).toBeVisible();
+  await page.getByRole('button', { name: 'GPU 슬롯 열기' }).click();
+  const panel = page.getByTestId('slot-candidate-panel');
+  await expect(panel).toBeVisible();
+  await expect(panel.getByText('모바일 카드 후보 GPU')).toBeVisible();
   await expect.poll(async () => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBeTruthy();
 });
 
