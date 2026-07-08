@@ -88,6 +88,42 @@ function buildGraphResponse(mode = 'ISSUE_PATH') {
   };
 }
 
+function problemGraphResponse() {
+  const base = buildGraphResponse();
+  return {
+    ...base,
+    nodes: base.nodes.map((node) => {
+      if (node.category === 'GPU') {
+        return { ...node, status: 'FAIL', detail: '파워 용량이 부족합니다.' };
+      }
+      if (node.category === 'PSU') {
+        return { ...node, status: 'WARN', detail: '전력 여유가 빠듯합니다.' };
+      }
+      return node;
+    }),
+    edges: [
+      {
+        id: 'edge-gpu-psu-power',
+        source: 'part-GPU',
+        target: 'part-PSU',
+        type: 'AFFECTS',
+        status: 'FAIL',
+        label: '전력 150W 부족',
+        summary: 'GPU 권장 정격 파워보다 PSU 용량이 부족합니다.'
+      }
+    ],
+    insights: [
+      {
+        id: 'insight-gpu-power',
+        status: 'FAIL',
+        title: '파워 용량 부족',
+        description: 'GPU 교체 전에 850W 이상 파워를 먼저 검토하세요.',
+        relatedNodeIds: ['part-GPU', 'part-PSU']
+      }
+    ]
+  };
+}
+
 type MockPartOptions = {
   compatibility?: { status: 'PASS' | 'WARN' | 'FAIL'; statusLabel?: string; summary?: string } | null;
   price?: number;
@@ -982,33 +1018,10 @@ test('highlights WARN and FAIL slots with edges and blocks purchase on FAIL', as
   const saveRequests: unknown[] = [];
 
   await page.route('**/api/build-graphs/resolve', async (route) => {
-    const base = buildGraphResponse();
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({
-        ...base,
-        nodes: base.nodes.map((node) => {
-          if (node.category === 'GPU') {
-            return { ...node, status: 'FAIL', detail: '파워 용량이 부족합니다.' };
-          }
-          if (node.category === 'PSU') {
-            return { ...node, status: 'WARN', detail: '전력 여유가 빠듯합니다.' };
-          }
-          return node;
-        }),
-        edges: [
-          {
-            id: 'edge-gpu-psu-power',
-            source: 'part-GPU',
-            target: 'part-PSU',
-            type: 'AFFECTS',
-            status: 'FAIL',
-            label: '전력 150W 부족',
-            summary: 'GPU 권장 정격 파워보다 PSU 용량이 부족합니다.'
-          }
-        ]
-      })
+      body: JSON.stringify(problemGraphResponse())
     });
   });
   await page.route('**/api/quote-drafts/current**', async (route) => {
@@ -1059,6 +1072,83 @@ test('highlights WARN and FAIL slots with edges and blocks purchase on FAIL', as
   await saveButton.click();
   await expect.poll(() => saveRequests.length).toBe(1);
   await expect(statusBar.getByText('내 견적함에 추가했습니다.')).toBeVisible();
+});
+
+test('opens a problem reason popover from the 3D issue marker without opening candidates first', async ({ page }) => {
+  await loginAsUser(page);
+
+  await page.route('**/api/build-graphs/resolve', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(problemGraphResponse()) });
+  });
+  await page.route('**/api/quote-drafts/current**', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(fullDraft) });
+  });
+  await page.route('**/api/parts**', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ items: [candidatePart('part-gpu-replace', 'GPU', '교체 GPU 후보')], page: 0, size: 20, total: 1 })
+    });
+  });
+
+  await page.goto('/self-quote');
+
+  const gpuReasonButton = page.getByRole('button', { name: 'GPU 문제 사유 보기' });
+  await expect(gpuReasonButton).toBeVisible();
+  await expect(page.getByTestId('iso-part-marker-GPU')).toBeVisible();
+  await gpuReasonButton.hover();
+  await expect(gpuReasonButton.getByText('사유 보기')).toBeVisible();
+
+  await gpuReasonButton.click();
+  await expect(page.getByTestId('slot-candidate-panel')).toHaveCount(0);
+
+  const popover = page.getByTestId('slot-problem-popover');
+  await expect(popover).toBeVisible();
+  await expect(popover).toContainText('장착 불가');
+  await expect(popover).toContainText('GPU');
+  await expect(popover).toContainText('GPU 권장 정격 파워보다 PSU 용량이 부족합니다.');
+  await expect(popover).toContainText('파워 용량이 부족합니다.');
+  await expect(popover).toContainText('GPU 교체 전에 850W 이상 파워를 먼저 검토하세요.');
+
+  await popover.getByRole('button', { name: '교체 후보 보기' }).click();
+  await expect(page).toHaveURL('/self-quote?category=GPU');
+  await expect(page.getByTestId('slot-candidate-panel')).toBeVisible();
+  await expect(page.getByTestId('slot-problem-popover')).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'GPU 카드 문제 사유 보기' }).click();
+  await expect(page.getByTestId('slot-problem-popover')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('slot-problem-popover')).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'GPU 문제 사유 보기' }).click();
+  await page.getByRole('button', { name: '문제 사유 닫기' }).click();
+  await expect(page.getByTestId('slot-problem-popover')).toHaveCount(0);
+});
+
+test('opens an inline problem reason panel from the mobile slot status badge', async ({ page }) => {
+  await loginAsUser(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+
+  await page.route('**/api/build-graphs/resolve', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(problemGraphResponse()) });
+  });
+  await page.route('**/api/quote-drafts/current**', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(fullDraft) });
+  });
+  await page.route('**/api/parts**', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items: [], page: 0, size: 20, total: 0 }) });
+  });
+
+  await page.goto('/self-quote');
+
+  await expect(page.getByTestId('iso-part-GPU')).toHaveCount(0);
+  await page.getByRole('button', { name: 'GPU 카드 문제 사유 보기' }).click();
+
+  const panel = page.getByTestId('slot-problem-popover');
+  await expect(panel).toBeVisible();
+  await expect(panel).toContainText('장착 불가');
+  await expect(panel).toContainText('GPU 권장 정격 파워보다 PSU 용량이 부족합니다.');
+  await expect.poll(async () => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBeTruthy();
 });
 
 test('keeps purchase enabled when the current quote has only WARN issues', async ({ page }) => {
@@ -1455,7 +1545,11 @@ test('plays the completion celebration once when the last slot turns everything 
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ ...base, nodes: base.nodes.map((node) => ({ ...node, status: 'PASS' })) })
+      body: JSON.stringify({
+        ...base,
+        nodes: base.nodes.map((node) => ({ ...node, status: 'PASS' })),
+        edges: base.edges.map((edge) => ({ ...edge, status: 'PASS' }))
+      })
     });
   });
 

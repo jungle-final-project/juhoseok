@@ -37,12 +37,46 @@ export function SlotBoard({
   graph
 }: SlotBoardProps) {
   const statusByCategory = partStatusByCategory(graph);
+  const problemDetailsByCategory = slotProblemDetailsByCategory(graph);
+  const [activeProblemCategory, setActiveProblemCategory] = useState<PartCategory | null>(null);
   // 카테고리별 장착 플래시를 보드 수준에서 계산해 카드(꽂힘 모션)와 관계선(draw-in·포트 점등)이 함께 반응한다.
   const flashingCategories = useAttachFlashByCategory(items);
   // 카드 ↔ 등각 부품 크로스 하이라이트 공유 상태 — 호버(우선) 또는 선택 슬롯이 스포트라이트 대상이 된다.
   const [hoveredCategory, setHoveredCategory] = useState<PartCategory | null>(null);
   const focusCategory = hoveredCategory ?? selectedCategory;
   const celebrating = useCompletionCelebration(items, statusByCategory);
+  const activeProblem = activeProblemCategory ? problemDetailsByCategory.get(activeProblemCategory) : undefined;
+
+  useEffect(() => {
+    if (activeProblemCategory && !problemDetailsByCategory.has(activeProblemCategory)) {
+      setActiveProblemCategory(null);
+    }
+  }, [activeProblemCategory, problemDetailsByCategory]);
+
+  useEffect(() => {
+    if (!activeProblem) {
+      return;
+    }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setActiveProblemCategory(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [activeProblem]);
+
+  const openProblemDetail = (category: PartCategory) => {
+    if (problemDetailsByCategory.has(category)) {
+      setActiveProblemCategory(category);
+    }
+  };
+
+  const showReplacementCandidates = (category: PartCategory) => {
+    setActiveProblemCategory(null);
+    onSlotSelect(category);
+  };
+
   return (
     <div className="panel overflow-hidden">
       {/* 보드 헤더: 제목 + 호환 상태 범례(초록/노랑/빨강/회색) */}
@@ -89,11 +123,13 @@ export function SlotBoard({
           items={items}
           flashingCategories={flashingCategories}
           statusByCategory={statusByCategory}
+          problemDetailsByCategory={problemDetailsByCategory}
           hoveredCategory={hoveredCategory}
           selectedCategory={selectedCategory}
           focusCategory={focusCategory}
           onHoverChange={setHoveredCategory}
           onSlotSelect={onSlotSelect}
+          onProblemOpen={openProblemDetail}
         />
         <SlotBoardEdges
           items={items}
@@ -109,16 +145,25 @@ export function SlotBoard({
             layout={slotIsoCalloutLayout(slot)}
             items={items.filter((item) => item.category === slot.category)}
             problemStatus={statusByCategory.get(slot.category)}
+            problemDetail={problemDetailsByCategory.get(slot.category)}
             isSelected={selectedCategory === slot.category}
             isNext={nextCategory === slot.category}
             isFlashing={flashingCategories.has(slot.category)}
             isHovered={hoveredCategory === slot.category}
             onHoverChange={setHoveredCategory}
             onSelect={() => onSlotSelect(slot.category)}
+            onProblemOpen={openProblemDetail}
             onRemoveItem={onRemoveItem}
             isRemovePending={isRemovePending}
           />
         ))}
+        {activeProblem ? (
+          <SlotProblemPopover
+            detail={activeProblem}
+            onClose={() => setActiveProblemCategory(null)}
+            onShowCandidates={() => showReplacementCandidates(activeProblem.category)}
+          />
+        ) : null}
         {celebrating ? (
           <div
             data-testid="slot-board-celebration"
@@ -162,12 +207,14 @@ function BoardSlot({
   layout,
   items,
   problemStatus,
+  problemDetail,
   isSelected,
   isNext,
   isFlashing,
   isHovered,
   onHoverChange,
   onSelect,
+  onProblemOpen,
   onRemoveItem,
   isRemovePending
 }: {
@@ -175,12 +222,14 @@ function BoardSlot({
   layout: SlotConfig['layout'];
   items: QuoteDraftItem[];
   problemStatus?: 'PASS' | 'WARN' | 'FAIL';
+  problemDetail?: SlotProblemDetail;
   isSelected: boolean;
   isNext: boolean;
   isFlashing: boolean;
   isHovered: boolean;
   onHoverChange: (category: PartCategory | null) => void;
   onSelect: () => void;
+  onProblemOpen: (category: PartCategory) => void;
   onRemoveItem: (partId: string) => void;
   isRemovePending: boolean;
 }) {
@@ -265,9 +314,9 @@ function BoardSlot({
             {slot.label}
           </span>
           {slotStatus === 'FAIL' ? (
-            <span className="rounded border border-red-200 bg-red-50 px-1 py-0.5 text-[9px] font-black text-red-700">안 맞음</span>
+            <ProblemStatusBadge slot={slot} detail={problemDetail} tone="FAIL" onProblemOpen={onProblemOpen} />
           ) : slotStatus === 'WARN' ? (
-            <span className="rounded border border-amber-200 bg-amber-50 px-1 py-0.5 text-[9px] font-black text-amber-700">간섭 주의</span>
+            <ProblemStatusBadge slot={slot} detail={problemDetail} tone="WARN" onProblemOpen={onProblemOpen} />
           ) : filled ? (
             <span className="rounded border border-emerald-200 bg-emerald-50 px-1 py-0.5 text-[9px] font-black text-emerald-700">호환 가능</span>
           ) : isNext ? (
@@ -310,29 +359,65 @@ function BoardSlot({
   );
 }
 
+function ProblemStatusBadge({
+  slot,
+  detail,
+  tone,
+  onProblemOpen
+}: {
+  slot: SlotConfig;
+  detail?: SlotProblemDetail;
+  tone: 'WARN' | 'FAIL';
+  onProblemOpen: (category: PartCategory) => void;
+}) {
+  const label = tone === 'FAIL' ? '안 맞음' : '간섭 주의';
+  const toneClass = tone === 'FAIL'
+    ? 'border-red-200 bg-red-50 text-red-700 hover:border-red-300 hover:bg-red-100 focus-visible:ring-red-200'
+    : 'border-amber-200 bg-amber-50 text-amber-700 hover:border-amber-300 hover:bg-amber-100 focus-visible:ring-amber-200';
+  return (
+    <button
+      type="button"
+      aria-label={`${slot.label} 카드 문제 사유 보기`}
+      data-testid={`slot-problem-badge-${slot.category}`}
+      disabled={!detail}
+      onClick={(event) => {
+        event.stopPropagation();
+        onProblemOpen(slot.category);
+      }}
+      className={`pointer-events-auto rounded border px-1 py-0.5 text-[9px] font-black transition focus:outline-none focus-visible:ring-2 disabled:cursor-default ${toneClass}`}
+    >
+      {label}
+    </button>
+  );
+}
+
 function IsoPartLayer({
   items,
   flashingCategories,
   statusByCategory,
+  problemDetailsByCategory,
   hoveredCategory,
   selectedCategory,
   focusCategory,
   onHoverChange,
-  onSlotSelect
+  onSlotSelect,
+  onProblemOpen
 }: {
   items: QuoteDraftItem[];
   flashingCategories: Set<PartCategory>;
   statusByCategory: Map<string, 'PASS' | 'WARN' | 'FAIL'>;
+  problemDetailsByCategory: Map<PartCategory, SlotProblemDetail>;
   hoveredCategory: PartCategory | null;
   selectedCategory: PartCategory | null;
   focusCategory: PartCategory | null;
   onHoverChange: (category: PartCategory | null) => void;
   onSlotSelect: (category: PartCategory) => void;
+  onProblemOpen: (category: PartCategory) => void;
 }) {
   // 스포트라이트: 포커스 카테고리와 관계(FALLBACK_EDGES 인접)가 없는 부품은 딤 처리한다.
   const focusRelated = focusCategory ? relatedCategories(focusCategory) : null;
   return (
-    <div aria-hidden="true" className="pointer-events-none absolute inset-2 z-[5] hidden lg:block">
+    <div className="pointer-events-none absolute inset-2 z-[5] hidden lg:block">
       {SLOT_CONFIGS.map((slot) => {
         const isSpotlighted = focusRelated ? focusRelated.has(slot.category) : false;
         return (
@@ -346,8 +431,10 @@ function IsoPartLayer({
             isDimmed={focusRelated ? !isSpotlighted : false}
             isSpotlighted={isSpotlighted}
             isSelected={selectedCategory === slot.category}
+            problemDetail={problemDetailsByCategory.get(slot.category)}
             onHoverChange={onHoverChange}
             onSelect={() => onSlotSelect(slot.category)}
+            onProblemOpen={onProblemOpen}
           />
         );
       })}
@@ -364,8 +451,10 @@ function IsoPart({
   isDimmed,
   isSpotlighted,
   isSelected,
+  problemDetail,
   onHoverChange,
-  onSelect
+  onSelect,
+  onProblemOpen
 }: {
   slot: SlotConfig;
   items: QuoteDraftItem[];
@@ -375,8 +464,10 @@ function IsoPart({
   isDimmed: boolean;
   isSpotlighted: boolean;
   isSelected: boolean;
+  problemDetail?: SlotProblemDetail;
   onHoverChange: (category: PartCategory | null) => void;
   onSelect: () => void;
+  onProblemOpen: (category: PartCategory) => void;
 }) {
   const iso = SLOT_ISO_ART[slot.category];
   if (!iso || items.length === 0) {
@@ -405,17 +496,105 @@ function IsoPart({
       <div className="iso-part-shadow absolute inset-x-[14%] bottom-[4%] h-[14%] rounded-[50%] bg-slate-900/20 blur-[5px]" />
       <img src={iso.src} alt="" className={`iso-part-img relative w-full iso-part-img--${iso.mount}`} />
       <span aria-hidden="true" className={`iso-part-impact iso-part-impact--${iso.mount}`} />
-      {slotStatus === 'WARN' || slotStatus === 'FAIL' ? (
-        <span
+      {problemDetail ? (
+        <button
+          type="button"
+          aria-label={`${slot.label} 문제 사유 보기`}
           data-testid={`iso-part-marker-${slot.category}`}
-          className={`absolute -top-1 right-[6%] z-10 flex h-4 w-4 items-center justify-center rounded-full border-2 border-white text-[10px] font-black leading-none text-white shadow-md ${
+          onClick={(event) => {
+            event.stopPropagation();
+            onProblemOpen(slot.category);
+          }}
+          className={`slot-problem-marker absolute -top-1 right-[6%] z-10 flex h-4 w-4 items-center justify-center rounded-full border-2 border-white text-[10px] font-black leading-none text-white shadow-md transition focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue focus-visible:ring-offset-2 ${
             slotStatus === 'FAIL' ? 'bg-red-500' : 'bg-amber-400'
           }`}
         >
           !
-        </span>
+          <span className="slot-problem-marker-hint pointer-events-none absolute left-1/2 top-full mt-1 -translate-x-1/2 whitespace-nowrap rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[9px] font-black text-slate-700 shadow-sm">
+            사유 보기
+          </span>
+        </button>
       ) : null}
     </div>
+  );
+}
+
+type SlotProblemStatus = 'WARN' | 'FAIL';
+
+type SlotProblemDetail = {
+  category: PartCategory;
+  categoryLabel: string;
+  status: SlotProblemStatus;
+  title: string;
+  reasons: string[];
+};
+
+type SlotProblemReason = {
+  status: SlotProblemStatus;
+  text: string;
+};
+
+function SlotProblemPopover({
+  detail,
+  onClose,
+  onShowCandidates
+}: {
+  detail: SlotProblemDetail;
+  onClose: () => void;
+  onShowCandidates: () => void;
+}) {
+  const iso = SLOT_ISO_ART[detail.category];
+  const left = iso ? clampNumber(iso.x > 62 ? iso.x - 23 : iso.x + iso.w + 1, 2, 74) : 4;
+  const top = iso ? clampNumber(iso.y + 1, 3, 70) : 4;
+  const vars: CSSProperties = {
+    ['--problem-x' as string]: `${left}%`,
+    ['--problem-y' as string]: `${top}%`
+  };
+  const toneClass = detail.status === 'FAIL'
+    ? 'border-red-200 bg-red-50 text-red-700'
+    : 'border-amber-200 bg-amber-50 text-amber-700';
+  return (
+    <section
+      data-testid="slot-problem-popover"
+      role="dialog"
+      aria-label={`${detail.categoryLabel} 문제 사유`}
+      style={vars}
+      className="relative z-40 mt-2 w-full rounded-lg border border-slate-200 bg-white p-3 text-left shadow-lg lg:absolute lg:left-[var(--problem-x)] lg:top-[var(--problem-y)] lg:mt-0 lg:w-[300px]"
+    >
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <span className={`rounded border px-2 py-0.5 text-[10px] font-black ${toneClass}`}>{detail.title}</span>
+            <span className="text-[11px] font-black text-slate-500">{detail.categoryLabel}</span>
+          </div>
+          <h3 className="mt-1 text-sm font-black text-commerce-ink">왜 안 맞는지 확인해 보세요</h3>
+        </div>
+        <button
+          type="button"
+          aria-label="문제 사유 닫기"
+          onClick={onClose}
+          className="shrink-0 rounded border border-slate-200 bg-white px-2 py-1 text-[11px] font-black text-slate-500 transition hover:border-slate-300 hover:text-slate-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue"
+        >
+          닫기
+        </button>
+      </div>
+      <ul className="mt-2 space-y-1.5">
+        {detail.reasons.map((reason) => (
+          <li key={reason} className="break-keep rounded bg-slate-50 px-2 py-1.5 text-[11px] font-bold leading-5 text-slate-700">
+            {reason}
+          </li>
+        ))}
+      </ul>
+      <div className="mt-3 flex justify-end">
+        <button
+          type="button"
+          onClick={onShowCandidates}
+          className="rounded bg-brand-blue px-3 py-2 text-[11px] font-black text-white transition hover:bg-blue-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-200"
+        >
+          교체 후보 보기
+        </button>
+      </div>
+    </section>
   );
 }
 
@@ -705,11 +884,86 @@ function statusPulseClass(status: 'PASS' | 'WARN' | 'FAIL' | 'NONE') {
   return '';
 }
 
+function slotProblemDetailsByCategory(graph?: BuildGraphResolveResponse) {
+  const details = new Map<PartCategory, { status: SlotProblemStatus; reasons: SlotProblemReason[] }>();
+  if (!graph) {
+    return new Map<PartCategory, SlotProblemDetail>();
+  }
+
+  const categoryByNodeId = graphCategoryByNodeId(graph);
+  const ensure = (category: PartCategory, status: SlotProblemStatus, promoteStatus: boolean) => {
+    const current = details.get(category);
+    if (!current) {
+      const next = { status, reasons: [] };
+      details.set(category, next);
+      return next;
+    }
+    if (promoteStatus) {
+      current.status = worstProblemStatus(current.status, status);
+    }
+    return current;
+  };
+  const addReason = (category: PartCategory, status: SlotProblemStatus, text?: string, promoteStatus = true) => {
+    const trimmed = text?.trim();
+    const detail = ensure(category, status, promoteStatus);
+    if (trimmed) {
+      detail.reasons.push({ status, text: trimmed });
+    }
+  };
+
+  graph.nodes.forEach((node) => {
+    const category = slotCategoryFromGraphCategory(node.category);
+    if (category && isProblemStatus(node.status)) {
+      addReason(category, node.status, node.detail);
+    }
+  });
+
+  graph.edges.forEach((edge) => {
+    if (!isProblemStatus(edge.status)) {
+      return;
+    }
+    const sourceCategory = categoryByNodeId.get(edge.source);
+    const targetCategory = categoryByNodeId.get(edge.target);
+    if (sourceCategory) {
+      addReason(sourceCategory, edge.status, edge.summary || edge.label, false);
+    }
+    if (targetCategory) {
+      addReason(targetCategory, edge.status, edge.summary || edge.label, false);
+    }
+  });
+
+  graph.insights.forEach((insight) => {
+    if (!isProblemStatus(insight.status)) {
+      return;
+    }
+    const status = insight.status;
+    insight.relatedNodeIds.forEach((nodeId) => {
+      const category = categoryByNodeId.get(nodeId);
+      if (category) {
+        addReason(category, status, insight.description || insight.title, false);
+      }
+    });
+  });
+
+  const result = new Map<PartCategory, SlotProblemDetail>();
+  details.forEach((detail, category) => {
+    result.set(category, {
+      category,
+      categoryLabel: slotConfigFor(category)?.label ?? category,
+      status: detail.status,
+      title: detail.status === 'FAIL' ? '장착 불가' : '간섭 주의',
+      reasons: uniqueProblemReasons(detail.reasons)
+    });
+  });
+  return result;
+}
+
 function partStatusByCategory(graph?: BuildGraphResolveResponse) {
   const statusMap = new Map<string, 'PASS' | 'WARN' | 'FAIL'>();
   graph?.nodes.forEach((node) => {
-    if (node.type === 'PART' && node.category) {
-      statusMap.set(node.category, node.status);
+    const category = slotCategoryFromGraphCategory(node.category);
+    if (node.type === 'PART' && category) {
+      statusMap.set(category, node.status);
     }
   });
   return statusMap;
@@ -719,12 +973,61 @@ function findGraphEdge(graph: BuildGraphResolveResponse | undefined, from: PartC
   if (!graph) {
     return undefined;
   }
-  const categoryByNodeId = new Map(graph.nodes.map((node) => [node.id, node.category]));
+  const categoryByNodeId = graphCategoryByNodeId(graph);
   return graph.edges.find((edge) => {
     const sourceCategory = categoryByNodeId.get(edge.source);
     const targetCategory = categoryByNodeId.get(edge.target);
     return (sourceCategory === from && targetCategory === to) || (sourceCategory === to && targetCategory === from);
   });
+}
+
+function graphCategoryByNodeId(graph: BuildGraphResolveResponse) {
+  const categoryByNodeId = new Map<string, PartCategory>();
+  graph.nodes.forEach((node) => {
+    const category = slotCategoryFromGraphCategory(node.category);
+    if (category) {
+      categoryByNodeId.set(node.id, category);
+    }
+  });
+  return categoryByNodeId;
+}
+
+function slotCategoryFromGraphCategory(category: unknown): PartCategory | undefined {
+  if (typeof category !== 'string' || !slotConfigFor(category)) {
+    return undefined;
+  }
+  return category as PartCategory;
+}
+
+function isProblemStatus(status: string): status is SlotProblemStatus {
+  return status === 'WARN' || status === 'FAIL';
+}
+
+function worstProblemStatus(left: SlotProblemStatus, right: SlotProblemStatus) {
+  return left === 'FAIL' || right === 'FAIL' ? 'FAIL' : 'WARN';
+}
+
+function uniqueProblemReasons(reasons: SlotProblemReason[]) {
+  const sorted = [...reasons].sort((left, right) => problemStatusRank(right.status) - problemStatusRank(left.status));
+  const unique: string[] = [];
+  const seen = new Set<string>();
+  sorted.forEach((reason) => {
+    const key = reason.text.replace(/\s+/g, ' ').trim();
+    if (!key || seen.has(key)) {
+      return;
+    }
+    seen.add(key);
+    unique.push(reason.text);
+  });
+  return unique.length > 0 ? unique : ['현재 견적과의 호환 검증에서 문제가 감지되었습니다.'];
+}
+
+function problemStatusRank(status: SlotProblemStatus) {
+  return status === 'FAIL' ? 2 : 1;
+}
+
+function clampNumber(value: number, min: number, max: number) {
+  return Math.min(Math.max(value, min), max);
 }
 
 // "32GB(16Gx2)" 같은 킷 상품은 스틱 2개를 차지한다. moduleCount 없는 상품은 단품(1)으로 본다.

@@ -487,6 +487,31 @@ background:
   animation: none;
 }
 
+.slot-problem-marker {
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.92),
+    0 8px 18px -10px rgba(15, 23, 42, 0.8);
+}
+
+.slot-problem-marker:hover,
+.slot-problem-marker:focus-visible {
+  transform: translateY(-2px) scale(1.06);
+}
+
+.slot-problem-marker-hint {
+  opacity: 0;
+  transform: translate(-50%, -2px);
+  transition:
+    opacity 0.16s ease,
+    transform 0.16s ease;
+}
+
+.slot-problem-marker:hover .slot-problem-marker-hint,
+.slot-problem-marker:focus-visible .slot-problem-marker-hint {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
 /* 카드 크로스 하이라이트: 씬 부품 호버 시에도 카드가 함께 켜진다. 상태 펄스는 잠시 정적 하이라이트로 교체. */
 .slot-card-hovered {
   animation: none;
@@ -553,7 +578,9 @@ background:
 
 @media (prefers-reduced-motion: reduce) {
   .iso-part,
-  .iso-part-img {
+  .iso-part-img,
+  .slot-problem-marker,
+  .slot-problem-marker-hint {
     transition: none;
   }
 
