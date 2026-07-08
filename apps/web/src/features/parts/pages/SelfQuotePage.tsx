@@ -369,6 +369,7 @@ export function SelfQuotePage() {
             selectedCategory={selectedCategory}
             nextCategory={nextCategory}
             onSlotSelect={selectSlot}
+            onClearSelection={closePanel}
             onRemoveItem={removeItem}
             isRemovePending={deleteMutation.isPending}
             graph={graphQuery.data}
