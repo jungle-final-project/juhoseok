@@ -20,12 +20,22 @@ type SlotBoardProps = {
   selectedCategory: PartCategory | null;
   nextCategory?: PartCategory | null;
   onSlotSelect: (category: PartCategory) => void;
+  onClearSelection?: () => void;
   onRemoveItem: (partId: string) => void;
   isRemovePending: boolean;
   graph?: BuildGraphResolveResponse;
 };
 
-export function SlotBoard({ items, selectedCategory, nextCategory, onSlotSelect, onRemoveItem, isRemovePending, graph }: SlotBoardProps) {
+export function SlotBoard({
+  items,
+  selectedCategory,
+  nextCategory,
+  onSlotSelect,
+  onClearSelection,
+  onRemoveItem,
+  isRemovePending,
+  graph
+}: SlotBoardProps) {
   const statusByCategory = partStatusByCategory(graph);
   // 카테고리별 장착 플래시를 보드 수준에서 계산해 카드(꽂힘 모션)와 관계선(draw-in·포트 점등)이 함께 반응한다.
   const flashingCategories = useAttachFlashByCategory(items);
@@ -62,6 +72,11 @@ export function SlotBoard({ items, selectedCategory, nextCategory, onSlotSelect,
         data-testid="slot-board"
         data-visual-mode="isometric"
         data-celebrating={celebrating ? 'true' : 'false'}
+        onClick={(event) => {
+          if (event.target === event.currentTarget && selectedCategory) {
+            onClearSelection?.();
+          }
+        }}
         className="relative flex flex-col gap-2 bg-slate-50/60 p-3 lg:block lg:aspect-[16/8.4] lg:overflow-hidden lg:bg-[#f6fbff] lg:p-4"
       >
         <div
@@ -215,6 +230,7 @@ function BoardSlot({
       title={filled ? visibleName : undefined}
       onMouseEnter={() => onHoverChange(slot.category)}
       onMouseLeave={() => onHoverChange(null)}
+      onClick={(event) => event.stopPropagation()}
       className={`group relative z-20 rounded-lg p-2 text-left transition backdrop-blur-[1px] lg:absolute lg:left-[var(--sx)] lg:top-[var(--sy)] lg:h-[var(--sh)] lg:w-[var(--sw)] ${surfaceClass} ${borderClass} ${
         isFlashing ? 'slot-attach-flash' : ''
       } ${isNext && !isSelected ? 'slot-empty-pulse slot-hint-shimmer' : ''} ${
@@ -280,7 +296,10 @@ function BoardSlot({
           type="button"
           aria-label={`${primaryItem.name} 견적에서 제거`}
           disabled={isRemovePending}
-          onClick={() => onRemoveItem(primaryItem.partId)}
+          onClick={(event) => {
+            event.stopPropagation();
+            onRemoveItem(primaryItem.partId);
+          }}
           className="absolute right-1 top-6 z-20 rounded border border-commerce-line bg-white px-1.5 py-0.5 text-[9px] font-black text-slate-400 opacity-0 transition group-hover:opacity-100 focus-visible:opacity-100 hover:border-commerce-sale hover:text-commerce-sale disabled:cursor-wait"
         >
           빼기
@@ -311,19 +330,23 @@ function IsoPartLayer({
   const focusRelated = focusCategory ? relatedCategories(focusCategory) : null;
   return (
     <div aria-hidden="true" className="pointer-events-none absolute inset-2 z-[5] hidden lg:block">
-      {SLOT_CONFIGS.map((slot) => (
-        <IsoPart
-          key={slot.category}
-          slot={slot}
-          items={items.filter((item) => item.category === slot.category)}
-          isMounting={flashingCategories.has(slot.category)}
-          status={statusByCategory.get(slot.category)}
-          isHovered={hoveredCategory === slot.category}
-          isDimmed={focusRelated ? !focusRelated.has(slot.category) : false}
-          onHoverChange={onHoverChange}
-          onSelect={() => onSlotSelect(slot.category)}
-        />
-      ))}
+      {SLOT_CONFIGS.map((slot) => {
+        const isSpotlighted = focusRelated ? focusRelated.has(slot.category) : false;
+        return (
+          <IsoPart
+            key={slot.category}
+            slot={slot}
+            items={items.filter((item) => item.category === slot.category)}
+            isMounting={flashingCategories.has(slot.category)}
+            status={statusByCategory.get(slot.category)}
+            isHovered={hoveredCategory === slot.category}
+            isDimmed={focusRelated ? !isSpotlighted : false}
+            isSpotlighted={isSpotlighted}
+            onHoverChange={onHoverChange}
+            onSelect={() => onSlotSelect(slot.category)}
+          />
+        );
+      })}
     </div>
   );
 }
@@ -335,6 +358,7 @@ function IsoPart({
   status,
   isHovered,
   isDimmed,
+  isSpotlighted,
   onHoverChange,
   onSelect
 }: {
@@ -344,6 +368,7 @@ function IsoPart({
   status?: 'PASS' | 'WARN' | 'FAIL';
   isHovered: boolean;
   isDimmed: boolean;
+  isSpotlighted: boolean;
   onHoverChange: (category: PartCategory | null) => void;
   onSelect: () => void;
 }) {
@@ -360,11 +385,15 @@ function IsoPart({
       data-status={slotStatus}
       data-hovered={isHovered ? 'true' : 'false'}
       data-dimmed={isDimmed ? 'true' : 'false'}
+      data-spotlight={isSpotlighted ? 'true' : 'false'}
       className="iso-part pointer-events-auto absolute cursor-pointer"
       style={{ left: `${iso.x}%`, top: `${iso.y}%`, width: `${iso.w}%`, zIndex: iso.z, ['--iso-z' as string]: iso.z }}
       onMouseEnter={() => onHoverChange(slot.category)}
       onMouseLeave={() => onHoverChange(null)}
-      onClick={onSelect}
+      onClick={(event) => {
+        event.stopPropagation();
+        onSelect();
+      }}
     >
       <div className="iso-part-shadow absolute inset-x-[14%] bottom-[4%] h-[14%] rounded-[50%] bg-slate-900/20 blur-[5px]" />
       <img src={iso.src} alt="" className={`iso-part-img relative w-full iso-part-img--${iso.mount}`} />

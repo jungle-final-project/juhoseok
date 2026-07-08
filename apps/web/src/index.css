@@ -410,8 +410,12 @@ background:
 }
 
 .iso-part[data-dimmed='true'] {
-  opacity: 0.35;
-  filter: saturate(0.55);
+  opacity: 0.2;
+  filter: saturate(0.28) brightness(0.72);
+}
+
+.iso-part[data-spotlight='true'] {
+  opacity: 1;
 }
 
 .iso-part-img {
@@ -431,6 +435,24 @@ background:
   filter: drop-shadow(0 0 12px rgba(239, 68, 68, 0.6));
 }
 
+.iso-part[data-spotlight='true'][data-status='PASS'] .iso-part-img {
+  filter:
+    drop-shadow(0 6px 18px rgba(37, 99, 235, 0.55))
+    drop-shadow(0 0 10px rgba(22, 163, 74, 0.38));
+}
+
+.iso-part[data-spotlight='true'][data-status='WARN'] .iso-part-img {
+  filter:
+    drop-shadow(0 6px 18px rgba(37, 99, 235, 0.52))
+    drop-shadow(0 0 14px rgba(245, 158, 11, 0.62));
+}
+
+.iso-part[data-spotlight='true'][data-status='FAIL'] .iso-part-img {
+  filter:
+    drop-shadow(0 6px 18px rgba(37, 99, 235, 0.5))
+    drop-shadow(0 0 16px rgba(239, 68, 68, 0.72));
+}
+
 @keyframes iso-fail-glow-pulse {
   0%,
   100% {
@@ -447,7 +469,9 @@ background:
 }
 
 .iso-part[data-hovered='true'] .iso-part-img {
-  filter: drop-shadow(0 5px 12px rgba(37, 99, 235, 0.4));
+  filter:
+    drop-shadow(0 7px 20px rgba(37, 99, 235, 0.72))
+    drop-shadow(0 0 12px rgba(37, 99, 235, 0.38));
 }
 
 /* 카드 크로스 하이라이트: 씬 부품 호버 시에도 카드가 함께 켜진다. 상태 펄스는 잠시 정적 하이라이트로 교체. */
@@ -473,7 +497,7 @@ background:
 }
 
 .slot-board-celebration::after {
-  background: radial-gradient(ellipse at 50% 55%, rgba(16, 185, 129, 0.22) 0%, rgba(16, 185, 129, 0) 65%);
+  background: radial-gradient(ellipse at 50% 55%, rgba(22, 163, 74, 0.22) 0%, rgba(22, 163, 74, 0) 65%);
   opacity: 0;
   animation: slot-celebrate-glow 1800ms ease-out forwards;
 }

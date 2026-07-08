@@ -404,25 +404,66 @@ test('cross-highlights the iso part on card hover and dims unrelated parts in th
   // 카드 호버 → 씬의 등각 부품이 함께 켜진다 (크로스 하이라이트).
   const gpuSlot = page.getByTestId('slot-GPU');
   const gpuIso = page.getByTestId('iso-part-GPU');
+  const psuIso = page.getByTestId('iso-part-PSU');
+  const ramIso = page.getByTestId('iso-part-RAM');
   await expect(gpuIso).toHaveAttribute('data-hovered', 'false');
+  await expect(gpuIso).toHaveAttribute('data-spotlight', 'false');
+  await expect(psuIso).toHaveAttribute('data-spotlight', 'false');
+  await expect(ramIso).toHaveAttribute('data-spotlight', 'false');
   await gpuSlot.hover();
   await expect(gpuSlot).toHaveAttribute('data-hovered', 'true');
   await expect(gpuIso).toHaveAttribute('data-hovered', 'true');
 
   // 스포트라이트: GPU와 관계없는 RAM은 딤 처리되고, 관계있는 PSU는 유지된다. 딤은 숨김이 아니다.
-  await expect(page.getByTestId('iso-part-RAM')).toHaveAttribute('data-dimmed', 'true');
-  await expect(page.getByTestId('iso-part-PSU')).toHaveAttribute('data-dimmed', 'false');
-  await expect(page.getByTestId('iso-part-RAM')).toBeVisible();
+  await expect(gpuIso).toHaveAttribute('data-spotlight', 'true');
+  await expect(psuIso).toHaveAttribute('data-spotlight', 'true');
+  await expect(ramIso).toHaveAttribute('data-spotlight', 'false');
+  await expect(ramIso).toHaveAttribute('data-dimmed', 'true');
+  await expect(psuIso).toHaveAttribute('data-dimmed', 'false');
+  await expect(ramIso).toBeVisible();
+  await expect.poll(async () => Number(await ramIso.evaluate((element) => getComputedStyle(element).opacity))).toBeLessThanOrEqual(0.25);
 
   // 호버 해제 → 딤/하이라이트 원상 복구.
   await page.getByText('구성 관계도 — 부품 간 호환 상태').hover();
   await expect(gpuIso).toHaveAttribute('data-hovered', 'false');
-  await expect(page.getByTestId('iso-part-RAM')).toHaveAttribute('data-dimmed', 'false');
+  await expect(ramIso).toHaveAttribute('data-dimmed', 'false');
+  await expect(gpuIso).toHaveAttribute('data-spotlight', 'false');
+  await expect(psuIso).toHaveAttribute('data-spotlight', 'false');
 
   // 슬롯 선택(후보 패널 열림) 중에도 같은 스포트라이트가 적용된다.
   await page.goto('/self-quote?category=GPU');
+  await expect(ramIso).toHaveAttribute('data-dimmed', 'true');
+  await expect(psuIso).toHaveAttribute('data-dimmed', 'false');
+  await expect(gpuIso).toHaveAttribute('data-spotlight', 'true');
+  await expect(psuIso).toHaveAttribute('data-spotlight', 'true');
+  await expect(ramIso).toHaveAttribute('data-spotlight', 'false');
+  await expect.poll(async () => Number(await ramIso.evaluate((element) => getComputedStyle(element).opacity))).toBeLessThanOrEqual(0.25);
+});
+
+test('clears the selected slot when clicking empty space on the slot board', async ({ page }) => {
+  await loginAsUser(page);
+  await page.route('**/api/quote-drafts/current**', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(fullDraft) });
+  });
+  await page.route('**/api/parts**', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items: [], page: 0, size: 20, total: 0 }) });
+  });
+
+  await page.goto('/self-quote?category=GPU');
+  await expect(page.getByTestId('slot-candidate-panel')).toBeVisible();
+  await expect(page.getByTestId('slot-GPU')).toHaveAttribute('data-selected', 'true');
   await expect(page.getByTestId('iso-part-RAM')).toHaveAttribute('data-dimmed', 'true');
-  await expect(page.getByTestId('iso-part-PSU')).toHaveAttribute('data-dimmed', 'false');
+
+  const boardBox = await page.getByTestId('slot-board').boundingBox();
+  expect(boardBox).not.toBeNull();
+  if (!boardBox) return;
+  await page.mouse.click(boardBox.x + boardBox.width * 0.96, boardBox.y + boardBox.height * 0.45);
+
+  await expect(page).toHaveURL('/self-quote');
+  await expect(page.getByTestId('slot-GPU')).toHaveAttribute('data-selected', 'false');
+  await expect(page.getByTestId('slot-candidate-panel')).toHaveCount(0);
+  await expect(page.getByTestId('slot-detail-placeholder')).toBeVisible();
+  await expect(page.getByTestId('iso-part-RAM')).toHaveAttribute('data-dimmed', 'false');
 });
 
 test('shows the AI start banner on an empty quote with manual and AI entry points', async ({ page }) => {
