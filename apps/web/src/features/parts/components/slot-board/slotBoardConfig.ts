@@ -140,6 +140,16 @@ export const FALLBACK_EDGES: SlotEdgeConfig[] = [
   { from: 'GPU', to: 'CASE', label: '장착 길이' }
 ];
 
+/** FALLBACK_EDGES에서 유도한 인접 카테고리(자기 자신 포함) — 스포트라이트 딤 판정에 쓴다. */
+export function relatedCategories(category: PartCategory): Set<PartCategory> {
+  const related = new Set<PartCategory>([category]);
+  for (const edge of FALLBACK_EDGES) {
+    if (edge.from === category) related.add(edge.to);
+    if (edge.to === category) related.add(edge.from);
+  }
+  return related;
+}
+
 export function slotConfigFor(category: string): SlotConfig | undefined {
   return SLOT_CONFIGS.find((slot) => slot.category === category);
 }

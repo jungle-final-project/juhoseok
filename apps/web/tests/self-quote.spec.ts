@@ -390,6 +390,41 @@ test('renders the slot board as an isometric compatibility diagram with mounted 
   await expect(psuEdge).toHaveText('');
 });
 
+test('cross-highlights the iso part on card hover and dims unrelated parts in the spotlight', async ({ page }) => {
+  await loginAsUser(page);
+  await page.route('**/api/quote-drafts/current**', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(fullDraft) });
+  });
+  await page.route('**/api/parts**', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items: [], page: 0, size: 20, total: 0 }) });
+  });
+
+  await page.goto('/self-quote');
+
+  // 카드 호버 → 씬의 등각 부품이 함께 켜진다 (크로스 하이라이트).
+  const gpuSlot = page.getByTestId('slot-GPU');
+  const gpuIso = page.getByTestId('iso-part-GPU');
+  await expect(gpuIso).toHaveAttribute('data-hovered', 'false');
+  await gpuSlot.hover();
+  await expect(gpuSlot).toHaveAttribute('data-hovered', 'true');
+  await expect(gpuIso).toHaveAttribute('data-hovered', 'true');
+
+  // 스포트라이트: GPU와 관계없는 RAM은 딤 처리되고, 관계있는 PSU는 유지된다. 딤은 숨김이 아니다.
+  await expect(page.getByTestId('iso-part-RAM')).toHaveAttribute('data-dimmed', 'true');
+  await expect(page.getByTestId('iso-part-PSU')).toHaveAttribute('data-dimmed', 'false');
+  await expect(page.getByTestId('iso-part-RAM')).toBeVisible();
+
+  // 호버 해제 → 딤/하이라이트 원상 복구.
+  await page.getByText('구성 관계도 — 부품 간 호환 상태').hover();
+  await expect(gpuIso).toHaveAttribute('data-hovered', 'false');
+  await expect(page.getByTestId('iso-part-RAM')).toHaveAttribute('data-dimmed', 'false');
+
+  // 슬롯 선택(후보 패널 열림) 중에도 같은 스포트라이트가 적용된다.
+  await page.goto('/self-quote?category=GPU');
+  await expect(page.getByTestId('iso-part-RAM')).toHaveAttribute('data-dimmed', 'true');
+  await expect(page.getByTestId('iso-part-PSU')).toHaveAttribute('data-dimmed', 'false');
+});
+
 test('shows the AI start banner on an empty quote with manual and AI entry points', async ({ page }) => {
   await loginAsUser(page);
   await page.route('**/api/quote-drafts/current**', async (route) => {
@@ -945,6 +980,14 @@ test('highlights WARN and FAIL slots with edges and blocks purchase on FAIL', as
   await expect(failEdge).toHaveAttribute('data-status', 'FAIL');
   await expect(failEdge).toHaveText('전력 150W 부족');
 
+  // 씬 위에도 상태가 보인다 — iso 부품의 상태색 글로우 속성 + WARN/FAIL '!' 마커.
+  await expect(page.getByTestId('iso-part-GPU')).toHaveAttribute('data-status', 'FAIL');
+  await expect(page.getByTestId('iso-part-marker-GPU')).toBeVisible();
+  await expect(page.getByTestId('iso-part-PSU')).toHaveAttribute('data-status', 'WARN');
+  await expect(page.getByTestId('iso-part-marker-PSU')).toBeVisible();
+  await expect(page.getByTestId('iso-part-CPU')).toHaveAttribute('data-status', 'PASS');
+  await expect(page.getByTestId('iso-part-marker-CPU')).toHaveCount(0);
+
   // FAIL이 있으면 구매하기는 비활성화되고 사유를 보여준다.
   const statusBar = page.getByTestId('slot-status-bar');
   await expect(statusBar.getByRole('button', { name: '구매하기' })).toBeDisabled();
@@ -1343,6 +1386,75 @@ test('flashes the slot after attaching a part without breaking the flow', async 
   await expect(gpuSlot).toHaveAttribute('data-flash', 'true');
   await expect(gpuSlot).toHaveAttribute('title', '플래시 GPU 후보');
   await expect(gpuSlot).toHaveAttribute('data-flash', 'false', { timeout: 3000 });
+});
+
+test('plays the completion celebration once when the last slot turns everything green', async ({ page }) => {
+  await loginAsUser(page);
+  // 기본 mock의 PSU WARN을 덮어 전 부품 PASS 그래프로 만든다 — 완성 판정 조건.
+  await page.route('**/api/build-graphs/resolve', async (route) => {
+    const base = buildGraphResponse();
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ ...base, nodes: base.nodes.map((node) => ({ ...node, status: 'PASS' })) })
+    });
+  });
+
+  const sevenItems = fullDraftItems.filter((item) => item.category !== 'COOLER');
+  let draft: unknown = {
+    ...fullDraft,
+    items: sevenItems,
+    totalPrice: sevenItems.reduce((sum, item) => sum + item.lineTotal, 0),
+    itemCount: sevenItems.reduce((sum, item) => sum + item.quantity, 0)
+  };
+  await page.route('**/api/quote-drafts/current**', async (route) => {
+    if (route.request().method() === 'PUT') {
+      draft = fullDraft;
+    }
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(draft) });
+  });
+  await page.route('**/api/parts**', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ items: [candidatePart('part-cooler-full', 'COOLER', '풀보드 쿨러')], page: 0, size: 20, total: 1 })
+    });
+  });
+
+  await page.goto('/self-quote?category=COOLER');
+
+  const board = page.getByTestId('slot-board');
+  await expect(board).toHaveAttribute('data-celebrating', 'false');
+
+  // 마지막 슬롯 장착 → 셀레브레이션이 한 번 켜졌다가 자동으로 꺼진다.
+  await page.getByRole('button', { name: '풀보드 쿨러 담기' }).click();
+  await expect(board).toHaveAttribute('data-celebrating', 'true');
+  await expect(page.getByTestId('slot-board-celebration')).toBeVisible();
+  await expect(board).toHaveAttribute('data-celebrating', 'false', { timeout: 4000 });
+});
+
+test('does not replay the celebration when opening an already complete quote', async ({ page }) => {
+  await loginAsUser(page);
+  await page.route('**/api/build-graphs/resolve', async (route) => {
+    const base = buildGraphResponse();
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ ...base, nodes: base.nodes.map((node) => ({ ...node, status: 'PASS' })) })
+    });
+  });
+  await page.route('**/api/quote-drafts/current**', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(fullDraft) });
+  });
+  await page.route('**/api/parts**', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items: [], page: 0, size: 20, total: 0 }) });
+  });
+
+  await page.goto('/self-quote');
+
+  // 완성된 견적을 그냥 연 경우에는 재생하지 않는다.
+  await expect(page.getByTestId('slot-status-bar').getByText('장착 8/8')).toBeVisible();
+  await expect(page.getByTestId('slot-board')).toHaveAttribute('data-celebrating', 'false');
 });
 
 test('keeps attach and remove flows working with reduced motion', async ({ page }) => {

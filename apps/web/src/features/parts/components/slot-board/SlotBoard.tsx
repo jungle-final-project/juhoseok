@@ -8,6 +8,7 @@ import {
   SLOT_CONFIGS,
   SLOT_ISO_ART,
   isMultiItemCategory,
+  relatedCategories,
   slotConfigFor,
   slotIsoCalloutLayout,
   type SlotConfig,
@@ -28,6 +29,10 @@ export function SlotBoard({ items, selectedCategory, nextCategory, onSlotSelect,
   const statusByCategory = partStatusByCategory(graph);
   // 카테고리별 장착 플래시를 보드 수준에서 계산해 카드(꽂힘 모션)와 관계선(draw-in·포트 점등)이 함께 반응한다.
   const flashingCategories = useAttachFlashByCategory(items);
+  // 카드 ↔ 등각 부품 크로스 하이라이트 공유 상태 — 호버(우선) 또는 선택 슬롯이 스포트라이트 대상이 된다.
+  const [hoveredCategory, setHoveredCategory] = useState<PartCategory | null>(null);
+  const focusCategory = hoveredCategory ?? selectedCategory;
+  const celebrating = useCompletionCelebration(items, statusByCategory);
   return (
     <div className="panel overflow-hidden">
       {/* 보드 헤더: 제목 + 호환 상태 범례(초록/노랑/빨강/회색) */}
@@ -56,6 +61,7 @@ export function SlotBoard({ items, selectedCategory, nextCategory, onSlotSelect,
       <div
         data-testid="slot-board"
         data-visual-mode="isometric"
+        data-celebrating={celebrating ? 'true' : 'false'}
         className="relative flex flex-col gap-2 bg-slate-50/60 p-3 lg:block lg:aspect-[16/8.4] lg:overflow-hidden lg:bg-[#f6fbff] lg:p-4"
       >
         <div
@@ -64,11 +70,20 @@ export function SlotBoard({ items, selectedCategory, nextCategory, onSlotSelect,
           className="pointer-events-none absolute inset-2 hidden rounded-lg bg-contain bg-center bg-no-repeat lg:block"
           style={{ backgroundImage: `url(${SLOT_BOARD_ISO_SCENE})` }}
         />
-        <IsoPartLayer items={items} flashingCategories={flashingCategories} />
+        <IsoPartLayer
+          items={items}
+          flashingCategories={flashingCategories}
+          statusByCategory={statusByCategory}
+          hoveredCategory={hoveredCategory}
+          focusCategory={focusCategory}
+          onHoverChange={setHoveredCategory}
+          onSlotSelect={onSlotSelect}
+        />
         <SlotBoardEdges
           items={items}
           graph={graph}
           selectedCategory={selectedCategory}
+          hoveredCategory={hoveredCategory}
           flashingCategories={flashingCategories}
         />
         {SLOT_CONFIGS.map((slot) => (
@@ -81,14 +96,49 @@ export function SlotBoard({ items, selectedCategory, nextCategory, onSlotSelect,
             isSelected={selectedCategory === slot.category}
             isNext={nextCategory === slot.category}
             isFlashing={flashingCategories.has(slot.category)}
+            isHovered={hoveredCategory === slot.category}
+            onHoverChange={setHoveredCategory}
             onSelect={() => onSlotSelect(slot.category)}
             onRemoveItem={onRemoveItem}
             isRemovePending={isRemovePending}
           />
         ))}
+        {celebrating ? (
+          <div
+            data-testid="slot-board-celebration"
+            aria-hidden="true"
+            className="slot-board-celebration pointer-events-none absolute inset-0 z-[15] hidden lg:block"
+          />
+        ) : null}
       </div>
     </div>
   );
+}
+
+// 8슬롯이 전부 채워지고 전 카테고리가 정상(graph 미응답 시 PASS 기본 — 보드 카드 표시와 동일 규칙)이 되는
+// 전환 순간에만 한 번 셀레브레이션을 켠다. 보드는 데이터 로드 전에 items=[]로 먼저 마운트되므로,
+// 직전 상태에 아이템이 있었을 때만 발화해 "완성된 견적을 그냥 연" 초기 로드에서는 재생하지 않는다.
+function useCompletionCelebration(items: QuoteDraftItem[], statusByCategory: Map<string, 'PASS' | 'WARN' | 'FAIL'>) {
+  const filledCount = new Set(items.map((item) => item.category)).size;
+  const hasItems = items.length > 0;
+  const isComplete =
+    filledCount === SLOT_CONFIGS.length &&
+    SLOT_CONFIGS.every((slot) => (statusByCategory.get(slot.category) ?? 'PASS') === 'PASS');
+  const previousRef = useRef<{ hadItems: boolean; complete: boolean } | null>(null);
+  const [celebrating, setCelebrating] = useState(false);
+
+  useEffect(() => {
+    const previous = previousRef.current;
+    previousRef.current = { hadItems: hasItems, complete: isComplete };
+    if (!previous || !previous.hadItems || previous.complete || !isComplete) {
+      return;
+    }
+    setCelebrating(true);
+    const timer = window.setTimeout(() => setCelebrating(false), 2000);
+    return () => window.clearTimeout(timer);
+  }, [hasItems, isComplete]);
+
+  return celebrating;
 }
 
 function BoardSlot({
@@ -99,6 +149,8 @@ function BoardSlot({
   isSelected,
   isNext,
   isFlashing,
+  isHovered,
+  onHoverChange,
   onSelect,
   onRemoveItem,
   isRemovePending
@@ -110,6 +162,8 @@ function BoardSlot({
   isSelected: boolean;
   isNext: boolean;
   isFlashing: boolean;
+  isHovered: boolean;
+  onHoverChange: (category: PartCategory | null) => void;
   onSelect: () => void;
   onRemoveItem: (partId: string) => void;
   isRemovePending: boolean;
@@ -157,18 +211,23 @@ function BoardSlot({
       data-flash={isFlashing ? 'true' : 'false'}
       style={layoutVars}
       data-next={isNext ? 'true' : 'false'}
+      data-hovered={isHovered ? 'true' : 'false'}
       title={filled ? visibleName : undefined}
+      onMouseEnter={() => onHoverChange(slot.category)}
+      onMouseLeave={() => onHoverChange(null)}
       className={`group relative z-20 rounded-lg p-2 text-left transition backdrop-blur-[1px] lg:absolute lg:left-[var(--sx)] lg:top-[var(--sy)] lg:h-[var(--sh)] lg:w-[var(--sw)] ${surfaceClass} ${borderClass} ${
         isFlashing ? 'slot-attach-flash' : ''
       } ${isNext && !isSelected ? 'slot-empty-pulse slot-hint-shimmer' : ''} ${
         filled && !isSelected ? statusPulseClass(slotStatus) : ''
-      }`}
+      } ${isHovered ? 'slot-card-hovered' : ''}`}
     >
       <button
         type="button"
         aria-label={`${slot.label} 슬롯 열기`}
         aria-pressed={isSelected}
         onClick={onSelect}
+        onFocus={() => onHoverChange(slot.category)}
+        onBlur={() => onHoverChange(null)}
         className="absolute inset-0 z-0 h-full w-full rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue"
       />
       {/* 장착 시: 에셋이 박스를 가득 채우고 크롬(카테고리·뱃지·요약)은 위에 얇게 얹는다. */}
@@ -231,7 +290,25 @@ function BoardSlot({
   );
 }
 
-function IsoPartLayer({ items, flashingCategories }: { items: QuoteDraftItem[]; flashingCategories: Set<PartCategory> }) {
+function IsoPartLayer({
+  items,
+  flashingCategories,
+  statusByCategory,
+  hoveredCategory,
+  focusCategory,
+  onHoverChange,
+  onSlotSelect
+}: {
+  items: QuoteDraftItem[];
+  flashingCategories: Set<PartCategory>;
+  statusByCategory: Map<string, 'PASS' | 'WARN' | 'FAIL'>;
+  hoveredCategory: PartCategory | null;
+  focusCategory: PartCategory | null;
+  onHoverChange: (category: PartCategory | null) => void;
+  onSlotSelect: (category: PartCategory) => void;
+}) {
+  // 스포트라이트: 포커스 카테고리와 관계(FALLBACK_EDGES 인접)가 없는 부품은 딤 처리한다.
+  const focusRelated = focusCategory ? relatedCategories(focusCategory) : null;
   return (
     <div aria-hidden="true" className="pointer-events-none absolute inset-2 z-[5] hidden lg:block">
       {SLOT_CONFIGS.map((slot) => (
@@ -240,26 +317,68 @@ function IsoPartLayer({ items, flashingCategories }: { items: QuoteDraftItem[]; 
           slot={slot}
           items={items.filter((item) => item.category === slot.category)}
           isMounting={flashingCategories.has(slot.category)}
+          status={statusByCategory.get(slot.category)}
+          isHovered={hoveredCategory === slot.category}
+          isDimmed={focusRelated ? !focusRelated.has(slot.category) : false}
+          onHoverChange={onHoverChange}
+          onSelect={() => onSlotSelect(slot.category)}
         />
       ))}
     </div>
   );
 }
 
-function IsoPart({ slot, items, isMounting }: { slot: SlotConfig; items: QuoteDraftItem[]; isMounting: boolean }) {
+function IsoPart({
+  slot,
+  items,
+  isMounting,
+  status,
+  isHovered,
+  isDimmed,
+  onHoverChange,
+  onSelect
+}: {
+  slot: SlotConfig;
+  items: QuoteDraftItem[];
+  isMounting: boolean;
+  status?: 'PASS' | 'WARN' | 'FAIL';
+  isHovered: boolean;
+  isDimmed: boolean;
+  onHoverChange: (category: PartCategory | null) => void;
+  onSelect: () => void;
+}) {
   const iso = SLOT_ISO_ART[slot.category];
   if (!iso || items.length === 0) {
     return null;
   }
+  // 장착된 부품의 상태 — graph 미응답 시 보드 카드와 동일하게 PASS로 본다.
+  const slotStatus = status ?? 'PASS';
   return (
     <div
       data-testid={`iso-part-${slot.category}`}
       data-mounting={isMounting ? 'true' : 'false'}
-      className="iso-part absolute"
-      style={{ left: `${iso.x}%`, top: `${iso.y}%`, width: `${iso.w}%`, zIndex: iso.z }}
+      data-status={slotStatus}
+      data-hovered={isHovered ? 'true' : 'false'}
+      data-dimmed={isDimmed ? 'true' : 'false'}
+      className="iso-part pointer-events-auto absolute cursor-pointer"
+      style={{ left: `${iso.x}%`, top: `${iso.y}%`, width: `${iso.w}%`, zIndex: iso.z, ['--iso-z' as string]: iso.z }}
+      onMouseEnter={() => onHoverChange(slot.category)}
+      onMouseLeave={() => onHoverChange(null)}
+      onClick={onSelect}
     >
       <div className="iso-part-shadow absolute inset-x-[14%] bottom-[4%] h-[14%] rounded-[50%] bg-slate-900/20 blur-[5px]" />
       <img src={iso.src} alt="" className={`iso-part-img relative w-full iso-part-img--${iso.mount}`} />
+      <span aria-hidden="true" className={`iso-part-impact iso-part-impact--${iso.mount}`} />
+      {slotStatus === 'WARN' || slotStatus === 'FAIL' ? (
+        <span
+          data-testid={`iso-part-marker-${slot.category}`}
+          className={`absolute -top-1 right-[6%] z-10 flex h-4 w-4 items-center justify-center rounded-full border-2 border-white text-[10px] font-black leading-none text-white shadow-md ${
+            slotStatus === 'FAIL' ? 'bg-red-500' : 'bg-amber-400'
+          }`}
+        >
+          !
+        </span>
+      ) : null}
     </div>
   );
 }
@@ -332,11 +451,13 @@ function SlotBoardEdges({
   items,
   graph,
   selectedCategory,
+  hoveredCategory,
   flashingCategories
 }: {
   items: QuoteDraftItem[];
   graph?: BuildGraphResolveResponse;
   selectedCategory: PartCategory | null;
+  hoveredCategory: PartCategory | null;
   flashingCategories: Set<PartCategory>;
 }) {
   const filledCategories = new Set(items.map((item) => item.category));
@@ -366,7 +487,11 @@ function SlotBoardEdges({
             return null;
           }
           const style = EDGE_STROKES[edge.status];
-          const isHighlighted = selectedCategory === edge.config.from || selectedCategory === edge.config.to;
+          const isHighlighted =
+            selectedCategory === edge.config.from ||
+            selectedCategory === edge.config.to ||
+            hoveredCategory === edge.config.from ||
+            hoveredCategory === edge.config.to;
           const isSpoke = edge.config.from === 'MOTHERBOARD' || edge.config.to === 'MOTHERBOARD';
           // 장착 순간 관련 관계선이 부품→포트 방향으로 그려지고(draw-in) 포트가 점등된다.
           const isDrawing = flashingCategories.has(edge.config.from) || flashingCategories.has(edge.config.to);
@@ -416,7 +541,11 @@ function SlotBoardEdges({
       </svg>
       {edges.map((edge) => {
         const { label } = edgeGeometry(edge.config);
-        const isHighlighted = selectedCategory === edge.config.from || selectedCategory === edge.config.to;
+        const isHighlighted =
+          selectedCategory === edge.config.from ||
+          selectedCategory === edge.config.to ||
+          hoveredCategory === edge.config.from ||
+          hoveredCategory === edge.config.to;
         // 정상/미장착 선은 라벨 대신 상태 점만 — "PCIe x16" 같은 전문용어를 평상시에 노출하지 않는다.
         // 문제가 있을 때만(WARN/FAIL) 서버가 내려준 사용자 언어 사유를 그대로 보여준다.
         const hasProblem = edge.status === 'WARN' || edge.status === 'FAIL';

@@ -245,30 +245,52 @@ background:
   }
 }
 
-/* 등각 실장 씬 장착 모션: 부품이 장착 축을 따라 내려와 안착한다. */
+/* 등각 실장 씬 장착 모션: 부품이 장착 축을 따라 내려와 접촉 순간 살짝 눌렸다가(스쿼시) 튀어 안착한다. */
 @keyframes iso-mount-drop {
-  from {
+  0% {
     opacity: 0;
-    transform: translate3d(0, -52px, 0);
+    transform: translate3d(0, -56px, 0);
+    animation-timing-function: cubic-bezier(0.5, 0, 0.85, 0.4);
   }
-  70% {
+  30% {
     opacity: 1;
   }
-  to {
+  60% {
+    transform: translate3d(0, 0, 0) scale(1, 1);
+    animation-timing-function: ease-out;
+  }
+  68% {
+    transform: translate3d(0, 0, 0) scale(1.03, 0.96);
+    animation-timing-function: ease-in-out;
+  }
+  80% {
+    transform: translate3d(0, -6px, 0) scale(1, 1);
+    animation-timing-function: ease-in;
+  }
+  100% {
     opacity: 1;
     transform: translate3d(0, 0, 0);
   }
 }
 
 @keyframes iso-mount-slide {
-  from {
+  0% {
     opacity: 0;
     transform: translate3d(60px, -30px, 0);
+    animation-timing-function: cubic-bezier(0.4, 0, 0.6, 1);
   }
-  70% {
+  30% {
     opacity: 1;
   }
-  to {
+  62% {
+    transform: translate3d(0, 0, 0);
+    animation-timing-function: ease-out;
+  }
+  78% {
+    transform: translate3d(-5px, 2.5px, 0);
+    animation-timing-function: ease-in;
+  }
+  100% {
     opacity: 1;
     transform: translate3d(0, 0, 0);
   }
@@ -277,9 +299,11 @@ background:
 @keyframes iso-mount-fade {
   from {
     opacity: 0;
+    transform: scale(0.985);
   }
   to {
     opacity: 1;
+    transform: scale(1);
   }
 }
 
@@ -294,12 +318,60 @@ background:
   }
 }
 
+/* 착지 순간 부품이 잠깐 밝아진다 (접촉 시점 = drop 60%/slide 62% ≈ 430ms). */
+@keyframes iso-land-glow {
+  0% {
+    filter: brightness(1);
+  }
+  45% {
+    filter: brightness(1.22);
+  }
+  100% {
+    filter: brightness(1);
+  }
+}
+
+/* 착지 지점에서 퍼지는 임팩트 링. 원근에 맞춰 납작한 타원으로 그린다. */
+.iso-part-impact {
+  position: absolute;
+  left: 50%;
+  bottom: 5%;
+  width: 48%;
+  height: 16%;
+  border-radius: 50%;
+  opacity: 0;
+  transform: translateX(-50%) scale(0.35);
+  pointer-events: none;
+}
+
+@keyframes iso-impact-ring {
+  0% {
+    opacity: 0.75;
+    transform: translateX(-50%) scale(0.35);
+    box-shadow:
+      0 0 0 2px rgba(59, 130, 246, 0.55),
+      0 0 18px 4px rgba(59, 130, 246, 0.35);
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(-50%) scale(1.35);
+    box-shadow:
+      0 0 0 2px rgba(59, 130, 246, 0),
+      0 0 22px 8px rgba(59, 130, 246, 0);
+  }
+}
+
 .iso-part[data-mounting='true'] .iso-part-img--drop {
-  animation: iso-mount-drop 560ms cubic-bezier(0.16, 1, 0.3, 1);
+  transform-origin: 50% 88%;
+  animation:
+    iso-mount-drop 720ms ease-out,
+    iso-land-glow 300ms ease-out 430ms;
 }
 
 .iso-part[data-mounting='true'] .iso-part-img--slide {
-  animation: iso-mount-slide 560ms cubic-bezier(0.16, 1, 0.3, 1);
+  animation:
+    iso-mount-slide 700ms ease-out,
+    iso-land-glow 300ms ease-out 430ms;
 }
 
 .iso-part[data-mounting='true'] .iso-part-img--fade {
@@ -307,14 +379,151 @@ background:
 }
 
 .iso-part[data-mounting='true'] .iso-part-shadow {
-  animation: iso-shadow-in 560ms cubic-bezier(0.16, 1, 0.3, 1);
+  animation: iso-shadow-in 720ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.iso-part[data-mounting='true'] .iso-part-impact--drop,
+.iso-part[data-mounting='true'] .iso-part-impact--slide {
+  animation: iso-impact-ring 380ms ease-out 430ms both;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .iso-part[data-mounting='true'] .iso-part-img--drop,
   .iso-part[data-mounting='true'] .iso-part-img--slide,
   .iso-part[data-mounting='true'] .iso-part-img--fade,
-  .iso-part[data-mounting='true'] .iso-part-shadow {
+  .iso-part[data-mounting='true'] .iso-part-shadow,
+  .iso-part[data-mounting='true'] .iso-part-impact--drop,
+  .iso-part[data-mounting='true'] .iso-part-impact--slide {
+    animation: none;
+  }
+}
+
+/* 등각 부품 호버 리프트 / 스포트라이트 딤 / 상태색 글로우 — 카드와 씬이 같은 상태를 공유한다. */
+.iso-part {
+  transition:
+    transform 0.2s ease,
+    opacity 0.25s ease;
+}
+
+.iso-part[data-hovered='true'] {
+  transform: translateY(-5px);
+}
+
+.iso-part[data-dimmed='true'] {
+  opacity: 0.35;
+  filter: saturate(0.55);
+}
+
+.iso-part-img {
+  transition: filter 0.25s ease;
+}
+
+/* PASS 글로우는 8칸 전부 초록일 때 노이즈가 되지 않게 아주 옅게만 깐다. */
+.iso-part[data-status='PASS'] .iso-part-img {
+  filter: drop-shadow(0 0 5px rgba(22, 163, 74, 0.28));
+}
+
+.iso-part[data-status='WARN'] .iso-part-img {
+  filter: drop-shadow(0 0 9px rgba(245, 158, 11, 0.5));
+}
+
+.iso-part[data-status='FAIL'] .iso-part-img {
+  filter: drop-shadow(0 0 12px rgba(239, 68, 68, 0.6));
+}
+
+@keyframes iso-fail-glow-pulse {
+  0%,
+  100% {
+    filter: drop-shadow(0 0 8px rgba(239, 68, 68, 0.45));
+  }
+  50% {
+    filter: drop-shadow(0 0 15px rgba(239, 68, 68, 0.72));
+  }
+}
+
+/* 장착 모션(animation 쇼트핸드)과 겹치지 않게 mounting이 끝난 뒤에만 FAIL 펄스를 건다. */
+.iso-part[data-mounting='false'][data-status='FAIL'] .iso-part-img {
+  animation: iso-fail-glow-pulse 1.8s ease-in-out infinite;
+}
+
+.iso-part[data-hovered='true'] .iso-part-img {
+  filter: drop-shadow(0 5px 12px rgba(37, 99, 235, 0.4));
+}
+
+/* 카드 크로스 하이라이트: 씬 부품 호버 시에도 카드가 함께 켜진다. 상태 펄스는 잠시 정적 하이라이트로 교체. */
+.slot-card-hovered {
+  animation: none;
+  box-shadow:
+    0 0 0 3px rgba(37, 99, 235, 0.22),
+    0 12px 24px -12px rgba(15, 23, 42, 0.4);
+}
+
+/* 완성 셀레브레이션: 8/8 정상 조립 전환 순간 한 번 — 광택 스윕 + 초록 글로우 + 부품 스태거 팝 */
+.slot-board-celebration::before,
+.slot-board-celebration::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+.slot-board-celebration::before {
+  background: linear-gradient(105deg, transparent 32%, rgba(255, 255, 255, 0.55) 50%, transparent 68%);
+  transform: translateX(-100%);
+  animation: slot-celebrate-sweep 1400ms ease-out forwards;
+}
+
+.slot-board-celebration::after {
+  background: radial-gradient(ellipse at 50% 55%, rgba(16, 185, 129, 0.22) 0%, rgba(16, 185, 129, 0) 65%);
+  opacity: 0;
+  animation: slot-celebrate-glow 1800ms ease-out forwards;
+}
+
+@keyframes slot-celebrate-sweep {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes slot-celebrate-glow {
+  0% {
+    opacity: 0;
+  }
+  30% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* 스태거 팝은 wrapper(transform transition만 있음)에 걸어 img의 장착/상태 애니메이션과 충돌하지 않게 한다. */
+[data-celebrating='true'] .iso-part {
+  animation: iso-celebrate-pop 450ms ease-out both;
+  animation-delay: calc(var(--iso-z, 1) * 70ms);
+}
+
+@keyframes iso-celebrate-pop {
+  0% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(1.04);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .iso-part,
+  .iso-part-img {
+    transition: none;
+  }
+
+  .iso-part[data-mounting='false'][data-status='FAIL'] .iso-part-img,
+  .slot-board-celebration::before,
+  .slot-board-celebration::after,
+  [data-celebrating='true'] .iso-part {
     animation: none;
   }
 }
