@@ -408,8 +408,11 @@ test('cross-highlights the iso part on card hover and dims unrelated parts in th
   const ramIso = page.getByTestId('iso-part-RAM');
   await expect(gpuIso).toHaveAttribute('data-hovered', 'false');
   await expect(gpuIso).toHaveAttribute('data-spotlight', 'false');
+  await expect(gpuIso).toHaveAttribute('data-selected', 'false');
   await expect(psuIso).toHaveAttribute('data-spotlight', 'false');
+  await expect(psuIso).toHaveAttribute('data-selected', 'false');
   await expect(ramIso).toHaveAttribute('data-spotlight', 'false');
+  await expect(ramIso).toHaveAttribute('data-selected', 'false');
   await gpuSlot.hover();
   await expect(gpuSlot).toHaveAttribute('data-hovered', 'true');
   await expect(gpuIso).toHaveAttribute('data-hovered', 'true');
@@ -434,10 +437,23 @@ test('cross-highlights the iso part on card hover and dims unrelated parts in th
   await page.goto('/self-quote?category=GPU');
   await expect(ramIso).toHaveAttribute('data-dimmed', 'true');
   await expect(psuIso).toHaveAttribute('data-dimmed', 'false');
+  await expect(gpuIso).toHaveAttribute('data-selected', 'true');
+  await expect(psuIso).toHaveAttribute('data-selected', 'false');
+  await expect(ramIso).toHaveAttribute('data-selected', 'false');
   await expect(gpuIso).toHaveAttribute('data-spotlight', 'true');
   await expect(psuIso).toHaveAttribute('data-spotlight', 'true');
   await expect(ramIso).toHaveAttribute('data-spotlight', 'false');
   await expect.poll(async () => Number(await ramIso.evaluate((element) => getComputedStyle(element).opacity))).toBeLessThanOrEqual(0.25);
+  await expect(gpuIso).toHaveAttribute('data-mounting', 'false');
+  await expect(psuIso).toHaveAttribute('data-mounting', 'false');
+
+  const selectedGpuFilter = await gpuIso.locator('img').evaluate((element) => getComputedStyle(element).filter);
+  const relatedPsuFilter = await psuIso.locator('img').evaluate((element) => getComputedStyle(element).filter);
+  expect(selectedGpuFilter).toContain('rgba(37, 99, 235');
+  expect(selectedGpuFilter).not.toEqual(relatedPsuFilter);
+  expect(selectedGpuFilter.match(/rgba\(37, 99, 235/g)?.length ?? 0).toBeGreaterThan(
+    relatedPsuFilter.match(/rgba\(37, 99, 235/g)?.length ?? 0
+  );
 });
 
 test('clears the selected slot when clicking empty space on the slot board', async ({ page }) => {
@@ -452,6 +468,7 @@ test('clears the selected slot when clicking empty space on the slot board', asy
   await page.goto('/self-quote?category=GPU');
   await expect(page.getByTestId('slot-candidate-panel')).toBeVisible();
   await expect(page.getByTestId('slot-GPU')).toHaveAttribute('data-selected', 'true');
+  await expect(page.getByTestId('iso-part-GPU')).toHaveAttribute('data-selected', 'true');
   await expect(page.getByTestId('iso-part-RAM')).toHaveAttribute('data-dimmed', 'true');
 
   const boardBox = await page.getByTestId('slot-board').boundingBox();
@@ -461,6 +478,7 @@ test('clears the selected slot when clicking empty space on the slot board', asy
 
   await expect(page).toHaveURL('/self-quote');
   await expect(page.getByTestId('slot-GPU')).toHaveAttribute('data-selected', 'false');
+  await expect(page.getByTestId('iso-part-GPU')).toHaveAttribute('data-selected', 'false');
   await expect(page.getByTestId('slot-candidate-panel')).toHaveCount(0);
   await expect(page.getByTestId('slot-detail-placeholder')).toBeVisible();
   await expect(page.getByTestId('iso-part-RAM')).toHaveAttribute('data-dimmed', 'false');

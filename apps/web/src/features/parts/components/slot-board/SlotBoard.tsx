@@ -90,6 +90,7 @@ export function SlotBoard({
           flashingCategories={flashingCategories}
           statusByCategory={statusByCategory}
           hoveredCategory={hoveredCategory}
+          selectedCategory={selectedCategory}
           focusCategory={focusCategory}
           onHoverChange={setHoveredCategory}
           onSlotSelect={onSlotSelect}
@@ -314,6 +315,7 @@ function IsoPartLayer({
   flashingCategories,
   statusByCategory,
   hoveredCategory,
+  selectedCategory,
   focusCategory,
   onHoverChange,
   onSlotSelect
@@ -322,6 +324,7 @@ function IsoPartLayer({
   flashingCategories: Set<PartCategory>;
   statusByCategory: Map<string, 'PASS' | 'WARN' | 'FAIL'>;
   hoveredCategory: PartCategory | null;
+  selectedCategory: PartCategory | null;
   focusCategory: PartCategory | null;
   onHoverChange: (category: PartCategory | null) => void;
   onSlotSelect: (category: PartCategory) => void;
@@ -342,6 +345,7 @@ function IsoPartLayer({
             isHovered={hoveredCategory === slot.category}
             isDimmed={focusRelated ? !isSpotlighted : false}
             isSpotlighted={isSpotlighted}
+            isSelected={selectedCategory === slot.category}
             onHoverChange={onHoverChange}
             onSelect={() => onSlotSelect(slot.category)}
           />
@@ -359,6 +363,7 @@ function IsoPart({
   isHovered,
   isDimmed,
   isSpotlighted,
+  isSelected,
   onHoverChange,
   onSelect
 }: {
@@ -369,6 +374,7 @@ function IsoPart({
   isHovered: boolean;
   isDimmed: boolean;
   isSpotlighted: boolean;
+  isSelected: boolean;
   onHoverChange: (category: PartCategory | null) => void;
   onSelect: () => void;
 }) {
@@ -386,6 +392,7 @@ function IsoPart({
       data-hovered={isHovered ? 'true' : 'false'}
       data-dimmed={isDimmed ? 'true' : 'false'}
       data-spotlight={isSpotlighted ? 'true' : 'false'}
+      data-selected={isSelected ? 'true' : 'false'}
       className="iso-part pointer-events-auto absolute cursor-pointer"
       style={{ left: `${iso.x}%`, top: `${iso.y}%`, width: `${iso.w}%`, zIndex: iso.z, ['--iso-z' as string]: iso.z }}
       onMouseEnter={() => onHoverChange(slot.category)}

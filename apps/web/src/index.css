@@ -474,6 +474,19 @@ background:
     drop-shadow(0 0 12px rgba(37, 99, 235, 0.38));
 }
 
+.iso-part[data-selected='true'][data-spotlight='true'] .iso-part-img,
+.iso-part[data-selected='true'][data-hovered='true'] .iso-part-img,
+.iso-part[data-selected='true'] .iso-part-img {
+  filter:
+    drop-shadow(0 0 2px rgba(37, 99, 235, 0.95))
+    drop-shadow(0 0 7px rgba(37, 99, 235, 0.88))
+    drop-shadow(0 6px 20px rgba(37, 99, 235, 0.72));
+}
+
+.iso-part[data-selected='true'][data-mounting='false'][data-status='FAIL'] .iso-part-img {
+  animation: none;
+}
+
 /* 카드 크로스 하이라이트: 씬 부품 호버 시에도 카드가 함께 켜진다. 상태 펄스는 잠시 정적 하이라이트로 교체. */
 .slot-card-hovered {
   animation: none;
