@@ -541,6 +541,7 @@ function IsoPart({
   }
   // 장착된 부품의 상태 — graph 미응답 시 보드 카드와 동일하게 PASS로 본다.
   const slotStatus = status ?? 'PASS';
+  const markerPlacement = isoProblemMarkerPlacement(slot.category);
   return (
     <div
       data-testid={`iso-part-${slot.category}`}
@@ -567,11 +568,12 @@ function IsoPart({
           type="button"
           aria-label={`${slot.label} 문제 사유 보기`}
           data-testid={`iso-part-marker-${slot.category}`}
+          data-placement={markerPlacement.name}
           onClick={(event) => {
             event.stopPropagation();
             onProblemOpen(slot.category);
           }}
-          className={`slot-problem-marker absolute -top-1 right-[6%] z-10 flex h-4 w-4 items-center justify-center rounded-full border-2 border-white text-[10px] font-black leading-none text-white shadow-md transition focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue focus-visible:ring-offset-2 ${
+          className={`slot-problem-marker ${markerPlacement.className} z-10 flex h-4 w-4 items-center justify-center rounded-full border-2 border-white text-[10px] font-black leading-none text-white shadow-md transition focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue focus-visible:ring-offset-2 ${
             slotStatus === 'FAIL' ? 'bg-red-500' : 'bg-amber-400'
           }`}
         >
@@ -600,6 +602,13 @@ type SlotProblemReason = {
   text: string;
 };
 
+function isoProblemMarkerPlacement(category: PartCategory) {
+  if (category === 'CPU') {
+    return { name: 'cpu-left', className: 'absolute left-[-2rem] top-[8%]' };
+  }
+  return { name: 'default', className: 'absolute -top-1 right-[6%]' };
+}
+
 function SlotProblemPopover({
   detail,
   onClose,
@@ -609,12 +618,11 @@ function SlotProblemPopover({
   onClose: () => void;
   onShowCandidates: () => void;
 }) {
-  const iso = SLOT_ISO_ART[detail.category];
-  const left = iso ? clampNumber(iso.x > 62 ? iso.x - 23 : iso.x + iso.w + 1, 2, 74) : 4;
-  const top = iso ? clampNumber(iso.y + 1, 3, 70) : 4;
+  const placement = slotProblemPopoverPlacement(detail.category);
   const vars: CSSProperties = {
-    ['--problem-x' as string]: `${left}%`,
-    ['--problem-y' as string]: `${top}%`
+    ['--problem-x' as string]: `${placement.left}%`,
+    ['--problem-y' as string]: `${placement.top}%`,
+    ['--problem-width' as string]: placement.width
   };
   const toneClass = detail.status === 'FAIL'
     ? 'border-red-200 bg-red-50 text-red-700'
@@ -622,10 +630,11 @@ function SlotProblemPopover({
   return (
     <section
       data-testid="slot-problem-popover"
+      data-placement={placement.name}
       role="dialog"
       aria-label={`${detail.categoryLabel} 문제 사유`}
       style={vars}
-      className="relative z-40 mt-2 w-full rounded-lg border border-slate-200 bg-white p-3 text-left shadow-lg lg:absolute lg:left-[var(--problem-x)] lg:top-[var(--problem-y)] lg:mt-0 lg:w-[300px]"
+      className="relative z-40 mt-2 w-full rounded-lg border border-slate-200 bg-white p-3 text-left shadow-lg lg:absolute lg:left-[var(--problem-x)] lg:top-[var(--problem-y)] lg:mt-0 lg:w-[var(--problem-width)]"
     >
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
@@ -662,6 +671,27 @@ function SlotProblemPopover({
       </div>
     </section>
   );
+}
+
+function slotProblemPopoverPlacement(category: PartCategory) {
+  const iso = SLOT_ISO_ART[category];
+  if (!iso) {
+    return { name: 'default', left: 4, top: 4, width: '300px' };
+  }
+  if (category === 'CPU') {
+    return {
+      name: 'cpu-left',
+      left: clampNumber(iso.x - 32, 0, 74),
+      top: clampNumber(iso.y + 1, 3, 70),
+      width: '200px'
+    };
+  }
+  return {
+    name: 'default',
+    left: clampNumber(iso.x > 62 ? iso.x - 23 : iso.x + iso.w + 1, 2, 74),
+    top: clampNumber(iso.y + 1, 3, 70),
+    width: '300px'
+  };
 }
 
 // 장착/교체로 어떤 카테고리의 구성이 바뀌면 그 카테고리를 잠깐 flash 상태로 켠다.

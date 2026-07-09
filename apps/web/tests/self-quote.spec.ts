@@ -124,6 +124,39 @@ function problemGraphResponse() {
   };
 }
 
+function cpuProblemGraphResponse() {
+  const base = buildGraphResponse();
+  return {
+    ...base,
+    nodes: base.nodes.map((node) => {
+      if (node.category === 'CPU') {
+        return { ...node, status: 'WARN', detail: 'CPU 소켓 주변 장착 간섭 가능성이 있습니다.' };
+      }
+      return node;
+    }),
+    edges: [
+      {
+        id: 'edge-cpu-board-socket-clearance',
+        source: 'part-CPU',
+        target: 'part-MOTHERBOARD',
+        type: 'REQUIRES',
+        status: 'WARN',
+        label: '소켓 간섭 주의',
+        summary: 'CPU 소켓 주변에서 장착 간섭이 감지되었습니다.'
+      }
+    ],
+    insights: [
+      {
+        id: 'insight-cpu-socket-clearance',
+        status: 'WARN',
+        title: '소켓 간섭 주의',
+        description: 'CPU 왼쪽 공간에서 간섭 사유를 확인할 수 있게 배치합니다.',
+        relatedNodeIds: ['part-CPU', 'part-MOTHERBOARD']
+      }
+    ]
+  };
+}
+
 type MockPartOptions = {
   compatibility?: { status: 'PASS' | 'WARN' | 'FAIL'; statusLabel?: string; summary?: string } | null;
   price?: number;
@@ -1209,6 +1242,52 @@ test('opens a problem reason popover from the 3D issue marker without opening ca
   await page.getByRole('button', { name: 'GPU 문제 사유 보기' }).click();
   await page.getByRole('button', { name: '문제 사유 닫기' }).click();
   await expect(page.getByTestId('slot-problem-popover')).toHaveCount(0);
+});
+
+test('keeps the CPU problem marker clickable and opens the popover left of the CPU UI', async ({ page }) => {
+  await loginAsUser(page);
+
+  await page.route('**/api/build-graphs/resolve', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(cpuProblemGraphResponse()) });
+  });
+  await page.route('**/api/quote-drafts/current**', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(fullDraft) });
+  });
+  await page.route('**/api/parts**', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items: [], page: 0, size: 20, total: 0 }) });
+  });
+
+  await page.goto('/self-quote');
+
+  const cpuPart = page.getByTestId('iso-part-CPU');
+  const coolerPart = page.getByTestId('iso-part-COOLER');
+  const cpuMarker = page.getByTestId('iso-part-marker-CPU');
+  const beforeCpuBox = await cpuPart.boundingBox();
+  expect(beforeCpuBox).not.toBeNull();
+
+  await expect(cpuMarker).toHaveAttribute('data-placement', 'cpu-left');
+  await cpuMarker.click();
+
+  const popover = page.getByTestId('slot-problem-popover');
+  await expect(popover).toBeVisible();
+  await expect(popover).toHaveAttribute('data-placement', 'cpu-left');
+  await expect(popover).toContainText('CPU 소켓 주변에서 장착 간섭이 감지되었습니다.');
+
+  const markerBox = await cpuMarker.boundingBox();
+  const cpuBox = await cpuPart.boundingBox();
+  const coolerBox = await coolerPart.boundingBox();
+  const popoverBox = await popover.boundingBox();
+  expect(markerBox).not.toBeNull();
+  expect(cpuBox).not.toBeNull();
+  expect(coolerBox).not.toBeNull();
+  expect(popoverBox).not.toBeNull();
+  if (!beforeCpuBox || !markerBox || !cpuBox || !coolerBox || !popoverBox) return;
+
+  expect(Math.abs(cpuBox.x - beforeCpuBox.x)).toBeLessThan(1);
+  expect(Math.abs(cpuBox.y - beforeCpuBox.y)).toBeLessThan(1);
+  expect(markerBox.x + markerBox.width).toBeLessThanOrEqual(cpuBox.x + 2);
+  expect(markerBox.x + markerBox.width).toBeLessThanOrEqual(coolerBox.x + 2);
+  expect(popoverBox.x + popoverBox.width).toBeLessThanOrEqual(cpuBox.x + 2);
 });
 
 test('opens an inline problem reason panel from the mobile slot status badge', async ({ page }) => {
