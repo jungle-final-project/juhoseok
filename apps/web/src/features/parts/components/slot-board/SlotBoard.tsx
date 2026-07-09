@@ -15,8 +15,13 @@ import {
   type SlotEdgeConfig
 } from './slotBoardConfig';
 
+const SLOT_BOARD_OVERLAYS_VISIBLE_STORAGE_KEY = 'buildgraph.selfQuote.slotBoardOverlaysVisible';
 const SLOT_BOARD_EDGES_VISIBLE_STORAGE_KEY = 'buildgraph.selfQuote.slotBoardEdgesVisible';
 const SLOT_BOARD_CARDS_VISIBLE_STORAGE_KEY = 'buildgraph.selfQuote.slotBoardCardsVisible';
+const SLOT_BOARD_LEGACY_DISPLAY_STORAGE_KEYS = [
+  SLOT_BOARD_EDGES_VISIBLE_STORAGE_KEY,
+  SLOT_BOARD_CARDS_VISIBLE_STORAGE_KEY
+];
 
 type SlotBoardProps = {
   items: QuoteDraftItem[];
@@ -42,8 +47,7 @@ export function SlotBoard({
   const statusByCategory = partStatusByCategory(graph);
   const problemDetailsByCategory = slotProblemDetailsByCategory(graph);
   const [activeProblemCategory, setActiveProblemCategory] = useState<PartCategory | null>(null);
-  const [edgesVisible, setEdgesVisible] = useState(readSlotBoardEdgesVisible);
-  const [cardsVisible, setCardsVisible] = useState(readSlotBoardCardsVisible);
+  const [overlaysVisible, setOverlaysVisible] = useState(readSlotBoardOverlaysVisible);
   // 카테고리별 장착 플래시를 보드 수준에서 계산해 카드(꽂힘 모션)와 관계선(draw-in·포트 점등)이 함께 반응한다.
   const flashingCategories = useAttachFlashByCategory(items);
   // 카드 ↔ 등각 부품 크로스 하이라이트 공유 상태 — 호버(우선) 또는 선택 슬롯이 스포트라이트 대상이 된다.
@@ -53,12 +57,8 @@ export function SlotBoard({
   const activeProblem = activeProblemCategory ? problemDetailsByCategory.get(activeProblemCategory) : undefined;
 
   useEffect(() => {
-    writeSlotBoardEdgesVisible(edgesVisible);
-  }, [edgesVisible]);
-
-  useEffect(() => {
-    writeSlotBoardCardsVisible(cardsVisible);
-  }, [cardsVisible]);
+    writeSlotBoardOverlaysVisible(overlaysVisible);
+  }, [overlaysVisible]);
 
   useEffect(() => {
     if (activeProblemCategory && !problemDetailsByCategory.has(activeProblemCategory)) {
@@ -97,18 +97,11 @@ export function SlotBoard({
         <span className="text-xs font-black text-slate-700">구성 관계도 — 부품 간 호환 상태</span>
         <div className="flex items-center gap-3 text-[10px] font-bold text-slate-500">
           <SlotBoardDisplaySwitch
-            label="관계선 표시"
-            checked={edgesVisible}
-            onToggle={() => setEdgesVisible((visible) => !visible)}
-            onText="관계선 켜짐"
-            offText="관계선 꺼짐"
-          />
-          <SlotBoardDisplaySwitch
-            label="부품 카드 표시"
-            checked={cardsVisible}
-            onToggle={() => setCardsVisible((visible) => !visible)}
-            onText="카드 켜짐"
-            offText="카드 꺼짐"
+            label="보드 정보 표시"
+            checked={overlaysVisible}
+            onToggle={() => setOverlaysVisible((visible) => !visible)}
+            onText="정보 켜짐"
+            offText="정보 꺼짐"
           />
           <span className="flex items-center gap-1.5">
             <svg width="20" height="4" viewBox="0 0 20 4" aria-hidden="true"><line x1="0" y1="2" x2="20" y2="2" stroke="#16a34a" strokeWidth="3" /></svg>
@@ -158,7 +151,7 @@ export function SlotBoard({
           onSlotSelect={onSlotSelect}
           onProblemOpen={openProblemDetail}
         />
-        {edgesVisible ? (
+        {overlaysVisible ? (
           <SlotBoardEdges
             items={items}
             graph={graph}
@@ -179,7 +172,7 @@ export function SlotBoard({
             isNext={nextCategory === slot.category}
             isFlashing={flashingCategories.has(slot.category)}
             isHovered={hoveredCategory === slot.category}
-            cardsVisible={cardsVisible}
+            cardsVisible={overlaysVisible}
             onHoverChange={setHoveredCategory}
             onSelect={() => onSlotSelect(slot.category)}
             onProblemOpen={openProblemDetail}
@@ -1099,25 +1092,27 @@ function problemStatusRank(status: SlotProblemStatus) {
   return status === 'FAIL' ? 2 : 1;
 }
 
-function readSlotBoardEdgesVisible() {
-  return readSlotBoardBooleanPreference(SLOT_BOARD_EDGES_VISIBLE_STORAGE_KEY);
+function readSlotBoardOverlaysVisible() {
+  const storedValue = readSlotBoardBooleanPreference(SLOT_BOARD_OVERLAYS_VISIBLE_STORAGE_KEY);
+  if (storedValue !== null) {
+    return storedValue;
+  }
+  const legacyValues = SLOT_BOARD_LEGACY_DISPLAY_STORAGE_KEYS
+    .map((storageKey) => readSlotBoardBooleanPreference(storageKey))
+    .filter((value): value is boolean => value !== null);
+  return legacyValues.includes(false) ? false : true;
 }
 
-function writeSlotBoardEdgesVisible(visible: boolean) {
-  writeSlotBoardBooleanPreference(SLOT_BOARD_EDGES_VISIBLE_STORAGE_KEY, visible);
+function writeSlotBoardOverlaysVisible(visible: boolean) {
+  writeSlotBoardBooleanPreference(SLOT_BOARD_OVERLAYS_VISIBLE_STORAGE_KEY, visible);
+  SLOT_BOARD_LEGACY_DISPLAY_STORAGE_KEYS.forEach((storageKey) => {
+    writeSlotBoardBooleanPreference(storageKey, visible);
+  });
 }
 
-function readSlotBoardCardsVisible() {
-  return readSlotBoardBooleanPreference(SLOT_BOARD_CARDS_VISIBLE_STORAGE_KEY);
-}
-
-function writeSlotBoardCardsVisible(visible: boolean) {
-  writeSlotBoardBooleanPreference(SLOT_BOARD_CARDS_VISIBLE_STORAGE_KEY, visible);
-}
-
-function readSlotBoardBooleanPreference(storageKey: string) {
+function readSlotBoardBooleanPreference(storageKey: string): boolean | null {
   if (typeof window === 'undefined') {
-    return true;
+    return null;
   }
   try {
     const storedValue = window.localStorage.getItem(storageKey);
@@ -1127,9 +1122,9 @@ function readSlotBoardBooleanPreference(storageKey: string) {
     if (storedValue === 'false') {
       return false;
     }
-    return true;
+    return null;
   } catch {
-    return true;
+    return null;
   }
 }
 
