@@ -712,6 +712,187 @@ test('uses admin-placed anchors for the 3D connector when available', async ({ p
   expect(d).toBe('M 24 84 L 24 55 L 40 55');
 });
 
+test('applies admin GPU mount placement and zone in the 3D slot board', async ({ page }) => {
+  await loginAsUser(page);
+  await page.route('**/api/quote-drafts/current**', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(fullDraft) });
+  });
+  await page.route('**/api/parts**', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items: [], page: 0, size: 20, total: 0 }) });
+  });
+  await page.route('**/api/build-graphs/resolve', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(problemGraphResponse()) });
+  });
+  await page.route('**/api/build-graph-layouts/default', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        layoutKey: 'DEFAULT',
+        source: 'SAVED',
+        positions: {},
+        mounts: {
+          GPU: {
+            part: { x: 35, y: 50, w: 26 },
+            zone: {
+              x: 34,
+              y: 47,
+              w: 29,
+              h: 16,
+              points: [
+                { x: 34, y: 49 },
+                { x: 63, y: 47 },
+                { x: 62, y: 63 },
+                { x: 35, y: 62 }
+              ]
+            }
+          }
+        }
+      })
+    });
+  });
+
+  await page.goto('/self-quote');
+  await page.getByRole('switch', { name: '3D UI 보기' }).click();
+
+  const gpuPart = page.getByTestId('iso-part-GPU');
+  await expect(gpuPart).toHaveAttribute('style', /left: 35%; top: 50%; width: 26%/);
+
+  await page.getByTestId('slot-GPU').getByRole('button', { name: 'GPU 슬롯 열기' }).click();
+  const gpuZone = page.getByTestId('iso-mount-zone-GPU');
+  await expect(gpuZone).toBeVisible();
+  await expect(page.getByTestId('iso-mount-zone-GPU-polygon')).toHaveAttribute('points', '34,49 63,47 62,63 35,62');
+
+  const connector = page.getByTestId('iso-card-connector');
+  await expect(connector).toHaveAttribute('data-anchor-source', 'auto');
+  await expect.poll(() => connector.locator('path').getAttribute('d')).toContain('48 59.1');
+
+  await page.getByTestId('iso-part-marker-GPU').click();
+  const popover = page.getByTestId('slot-problem-popover');
+  await expect(popover).toBeVisible();
+  await expect(popover).toHaveAttribute('style', /--problem-x: 62%; --problem-y: 51%/);
+});
+
+test('falls back to rectangular GPU mount zone when admin layout omits polygon points', async ({ page }) => {
+  await loginAsUser(page);
+  await page.route('**/api/quote-drafts/current**', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(fullDraft) });
+  });
+  await page.route('**/api/parts**', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items: [], page: 0, size: 20, total: 0 }) });
+  });
+  await page.route('**/api/build-graphs/resolve', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(problemGraphResponse()) });
+  });
+  await page.route('**/api/build-graph-layouts/default', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        layoutKey: 'DEFAULT',
+        source: 'SAVED',
+        positions: {},
+        mounts: {
+          GPU: {
+            part: { x: 35, y: 50, w: 26 },
+            zone: { x: 34, y: 49, w: 29, h: 14 }
+          }
+        }
+      })
+    });
+  });
+
+  await page.goto('/self-quote');
+  await page.getByRole('switch', { name: '3D UI 보기' }).click();
+  await page.getByTestId('slot-GPU').getByRole('button', { name: 'GPU 슬롯 열기' }).click();
+
+  await expect(page.getByTestId('iso-mount-zone-GPU-polygon')).toHaveAttribute('points', '34,49 63,49 63,63 34,63');
+});
+
+test('applies admin RAM mount slots in the 3D slot board', async ({ page }) => {
+  await loginAsUser(page);
+  await page.route('**/api/quote-drafts/current**', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(fullDraft) });
+  });
+  await page.route('**/api/parts**', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items: [], page: 0, size: 20, total: 0 }) });
+  });
+  await page.route('**/api/build-graphs/resolve', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(buildGraphResponse()) });
+  });
+  await page.route('**/api/build-graph-layouts/default', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        layoutKey: 'DEFAULT',
+        source: 'SAVED',
+        positions: {},
+        mounts: {
+          RAM: {
+            part: { x: 53, y: 31, w: 14 },
+            zone: {
+              x: 52,
+              y: 29.5,
+              w: 11.5,
+              h: 19.5,
+              slots: [
+                {
+                  slotIndex: 1,
+                  points: [
+                    { x: 52, y: 31 },
+                    { x: 54, y: 31.5 },
+                    { x: 54.5, y: 49 },
+                    { x: 52.5, y: 48.5 }
+                  ]
+                },
+                {
+                  slotIndex: 2,
+                  points: [
+                    { x: 55, y: 30.5 },
+                    { x: 57, y: 31 },
+                    { x: 57.5, y: 48.5 },
+                    { x: 55.5, y: 48 }
+                  ]
+                },
+                {
+                  slotIndex: 3,
+                  points: [
+                    { x: 58, y: 30 },
+                    { x: 60, y: 30.5 },
+                    { x: 60.5, y: 48 },
+                    { x: 58.5, y: 47.5 }
+                  ]
+                },
+                {
+                  slotIndex: 4,
+                  points: [
+                    { x: 61, y: 29.5 },
+                    { x: 63, y: 30 },
+                    { x: 63.5, y: 47.5 },
+                    { x: 61.5, y: 47 }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      })
+    });
+  });
+
+  await page.goto('/self-quote');
+  await page.getByRole('switch', { name: '3D UI 보기' }).click();
+
+  const ramPart = page.getByTestId('iso-part-RAM');
+  await expect(ramPart).toHaveAttribute('style', /left: 53%; top: 31%; width: 14%/);
+
+  await page.getByTestId('slot-RAM').getByRole('button', { name: 'RAM 슬롯 열기' }).click();
+  await expect(page.getByTestId('iso-mount-zone-RAM')).toBeVisible();
+  await expect(page.getByTestId('iso-mount-zone-RAM-slot-1-polygon')).toHaveAttribute('points', '52,31 54,31.5 54.5,49 52.5,48.5');
+  await expect(page.getByTestId('iso-mount-zone-RAM-slot-4-polygon')).toHaveAttribute('points', '61,29.5 63,30 63.5,47.5 61.5,47');
+});
+
 test('falls back to auto-computed anchors when the layout fetch fails', async ({ page }) => {
   await loginAsUser(page);
   await page.route('**/api/quote-drafts/current**', async (route) => {

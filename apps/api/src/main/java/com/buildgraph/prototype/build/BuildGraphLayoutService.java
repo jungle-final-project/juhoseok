@@ -6,7 +6,9 @@ import com.buildgraph.prototype.user.CurrentUserService;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -28,6 +30,8 @@ public class BuildGraphLayoutService {
     private static final Set<String> ANCHOR_CATEGORIES = Set.of(
             "CPU", "MOTHERBOARD", "RAM", "GPU", "STORAGE", "PSU", "CASE", "COOLER"
     );
+    // 실제 3D 부품 이미지 위치와 장착 안내선 편집 대상. GPU는 단일 zone, RAM은 DIMM 4슬롯 zone.
+    private static final Set<String> MOUNT_CATEGORIES = Set.of("GPU", "RAM");
     private final JdbcTemplate jdbcTemplate;
 
     public BuildGraphLayoutService(JdbcTemplate jdbcTemplate) {
@@ -37,9 +41,9 @@ public class BuildGraphLayoutService {
     public Map<String, Object> getDefaultLayout() {
         SavedLayout savedLayout = savedLayout();
         if (savedLayout == null) {
-            return layoutResponse("DEFAULT", defaultPositions(), Map.of(), null);
+            return layoutResponse("DEFAULT", defaultPositions(), Map.of(), Map.of(), null);
         }
-        return layoutResponse("SAVED", mergeWithDefaults(savedLayout.positions()), savedLayout.anchors(), savedLayout.updatedAt());
+        return layoutResponse("SAVED", mergeWithDefaults(savedLayout.positions()), savedLayout.anchors(), savedLayout.mounts(), savedLayout.updatedAt());
     }
 
     public Map<String, GraphPosition> resolvePositions() {
@@ -53,43 +57,49 @@ public class BuildGraphLayoutService {
     public Map<String, Object> saveDefaultLayout(Map<String, Object> request, CurrentUserService.CurrentUser admin) {
         Map<String, GraphPosition> positions = normalizePositions(request == null ? Map.of() : request);
         Map<String, GraphAnchor> anchors = normalizeAnchors(request == null ? Map.of() : request);
+        Map<String, GraphMount> mounts = normalizeMounts(request == null ? Map.of() : request);
         String json = toJson(positionMap(positions));
         String anchorsJson = toJson(anchorMap(anchors));
+        String mountsJson = toJson(mountMap(mounts));
         jdbcTemplate.update("""
                 INSERT INTO build_graph_layouts (
                   layout_key,
                   positions_json,
                   anchors_json,
+                  mounts_json,
                   created_by,
                   updated_by,
                   created_at,
                   updated_at
                 )
-                VALUES (?, ?::jsonb, ?::jsonb, ?, ?, now(), now())
+                VALUES (?, ?::jsonb, ?::jsonb, ?::jsonb, ?, ?, now(), now())
                 ON CONFLICT (layout_key) DO UPDATE
                 SET positions_json = EXCLUDED.positions_json,
                     anchors_json = EXCLUDED.anchors_json,
+                    mounts_json = EXCLUDED.mounts_json,
                     updated_by = EXCLUDED.updated_by,
                     updated_at = now()
                 """,
                 DEFAULT_LAYOUT_KEY,
                 json,
                 anchorsJson,
+                mountsJson,
                 admin.internalId(),
                 admin.internalId()
         );
-        return layoutResponse("SAVED", mergeWithDefaults(positions), anchors, null);
+        return layoutResponse("SAVED", mergeWithDefaults(positions), anchors, mounts, null);
     }
 
     public Map<String, Object> resetDefaultLayout(CurrentUserService.CurrentUser admin) {
         jdbcTemplate.update("DELETE FROM build_graph_layouts WHERE layout_key = ?", DEFAULT_LAYOUT_KEY);
-        return layoutResponse("DEFAULT", defaultPositions(), Map.of(), null);
+        return layoutResponse("DEFAULT", defaultPositions(), Map.of(), Map.of(), null);
     }
 
     private SavedLayout savedLayout() {
         return jdbcTemplate.queryForList("""
                         SELECT positions_json::text AS positions_json,
                                anchors_json::text AS anchors_json,
+                               mounts_json::text AS mounts_json,
                                updated_at
                         FROM build_graph_layouts
                         WHERE layout_key = ?
@@ -100,6 +110,7 @@ public class BuildGraphLayoutService {
                 .map(row -> new SavedLayout(
                         parsePositions(DbValueMapper.string(row, "positions_json")),
                         parseAnchors(DbValueMapper.string(row, "anchors_json")),
+                        parseMounts(DbValueMapper.string(row, "mounts_json")),
                         DbValueMapper.timestamp(row, "updated_at")
                 ))
                 .orElse(null);
@@ -207,13 +218,18 @@ public class BuildGraphLayoutService {
     }
 
     private static Map<String, Object> layoutResponse(
-            String source, Map<String, GraphPosition> positions, Map<String, GraphAnchor> anchors, Object updatedAt
+            String source,
+            Map<String, GraphPosition> positions,
+            Map<String, GraphAnchor> anchors,
+            Map<String, GraphMount> mounts,
+            Object updatedAt
     ) {
         return MockData.map(
                 "layoutKey", DEFAULT_LAYOUT_KEY,
                 "source", source,
                 "positions", positionMap(positions),
                 "anchors", anchorMap(anchors),
+                "mounts", mountMap(mounts),
                 "updatedAt", updatedAt
         );
     }
@@ -287,7 +303,230 @@ public class BuildGraphLayoutService {
         return result;
     }
 
-    private record SavedLayout(Map<String, GraphPosition> positions, Map<String, GraphAnchor> anchors, Object updatedAt) {
+    private static Map<String, GraphMount> normalizeMounts(Map<String, Object> request) {
+        Object value = request.get("mounts");
+        if (value == null) {
+            return Map.of();
+        }
+        if (!(value instanceof Map<?, ?> rawMounts)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "mounts는 객체여야 합니다.");
+        }
+        Map<String, GraphMount> mounts = new LinkedHashMap<>();
+        for (Map.Entry<?, ?> entry : rawMounts.entrySet()) {
+            String category = normalizeCategory(entry.getKey());
+            if (!MOUNT_CATEGORIES.contains(category)) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "지원하지 않는 장착 영역 category입니다.");
+            }
+            Map<String, Object> mount = objectMap(entry.getValue());
+            mounts.put(category, new GraphMount(
+                    mountPart(mount.get("part")),
+                    mountZone(category, mount.get("zone"))
+            ));
+        }
+        return mounts;
+    }
+
+    private static GraphMountPart mountPart(Object value) {
+        Map<String, Object> part = objectMap(value);
+        return new GraphMountPart(
+                mountCoordinate(part.get("x"), "x"),
+                mountCoordinate(part.get("y"), "y"),
+                mountCoordinate(part.get("w"), "w")
+        );
+    }
+
+    private static GraphMountZone mountZone(String category, Object value) {
+        Map<String, Object> zone = objectMap(value);
+        if (zone.containsKey("slots")) {
+            if (!"RAM".equals(category)) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "RAM 장착 영역만 slots를 허용합니다.");
+            }
+            return ramMountZoneFromSlots(mountZoneSlots(zone.get("slots")));
+        }
+        GraphMountZone baseZone;
+        if (zone.containsKey("points")) {
+            baseZone = mountZoneFromPoints(mountZonePoints(zone.get("points")));
+        } else {
+            double x = mountCoordinate(zone.get("x"), "x");
+            double y = mountCoordinate(zone.get("y"), "y");
+            double w = mountCoordinate(zone.get("w"), "w");
+            double h = mountCoordinate(zone.get("h"), "h");
+            baseZone = new GraphMountZone(x, y, w, h, mountZoneRectPoints(x, y, w, h), List.of());
+        }
+        if ("RAM".equals(category)) {
+            return ramMountZoneFromPlainZone(baseZone);
+        }
+        return baseZone;
+    }
+
+    private static GraphMountZone mountZoneFromPoints(List<GraphMountPoint> points) {
+        double minX = points.stream().mapToDouble(GraphMountPoint::x).min().orElseThrow();
+        double maxX = points.stream().mapToDouble(GraphMountPoint::x).max().orElseThrow();
+        double minY = points.stream().mapToDouble(GraphMountPoint::y).min().orElseThrow();
+        double maxY = points.stream().mapToDouble(GraphMountPoint::y).max().orElseThrow();
+        return new GraphMountZone(minX, minY, maxX - minX, maxY - minY, points, List.of());
+    }
+
+    private static GraphMountZone ramMountZoneFromPlainZone(GraphMountZone zone) {
+        return new GraphMountZone(zone.x(), zone.y(), zone.w(), zone.h(), zone.points(), splitRamSlots(zone));
+    }
+
+    private static GraphMountZone ramMountZoneFromSlots(List<GraphMountSlot> slots) {
+        List<GraphMountSlot> sortedSlots = slots.stream()
+                .sorted(Comparator.comparingInt(GraphMountSlot::slotIndex))
+                .toList();
+        List<GraphMountPoint> points = sortedSlots.stream()
+                .flatMap(slot -> slot.points().stream())
+                .toList();
+        double minX = points.stream().mapToDouble(GraphMountPoint::x).min().orElseThrow();
+        double maxX = points.stream().mapToDouble(GraphMountPoint::x).max().orElseThrow();
+        double minY = points.stream().mapToDouble(GraphMountPoint::y).min().orElseThrow();
+        double maxY = points.stream().mapToDouble(GraphMountPoint::y).max().orElseThrow();
+        return new GraphMountZone(minX, minY, maxX - minX, maxY - minY, mountZoneRectPoints(minX, minY, maxX - minX, maxY - minY), sortedSlots);
+    }
+
+    private static List<GraphMountSlot> splitRamSlots(GraphMountZone zone) {
+        double slotWidth = zone.w() / 4.0;
+        return List.of(
+                mountSlotFromRect(1, zone.x(), zone.y(), slotWidth, zone.h()),
+                mountSlotFromRect(2, zone.x() + slotWidth, zone.y(), slotWidth, zone.h()),
+                mountSlotFromRect(3, zone.x() + slotWidth * 2.0, zone.y(), slotWidth, zone.h()),
+                mountSlotFromRect(4, zone.x() + slotWidth * 3.0, zone.y(), slotWidth, zone.h())
+        );
+    }
+
+    private static GraphMountSlot mountSlotFromRect(int slotIndex, double x, double y, double w, double h) {
+        return new GraphMountSlot(slotIndex, x, y, w, h, mountZoneRectPoints(x, y, w, h));
+    }
+
+    private static List<GraphMountSlot> mountZoneSlots(Object value) {
+        if (!(value instanceof List<?> rawSlots)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "zone.slots는 RAM 슬롯 4개 배열이어야 합니다.");
+        }
+        if (rawSlots.size() != 4) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "zone.slots는 RAM 슬롯 4개만 허용합니다.");
+        }
+        Map<Integer, GraphMountSlot> slots = new LinkedHashMap<>();
+        for (Object rawSlot : rawSlots) {
+            GraphMountSlot slot = mountSlot(rawSlot);
+            if (slots.put(slot.slotIndex(), slot) != null) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "zone.slots slotIndex는 중복될 수 없습니다.");
+            }
+        }
+        if (!slots.keySet().equals(Set.of(1, 2, 3, 4))) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "zone.slots slotIndex는 1~4를 모두 포함해야 합니다.");
+        }
+        return List.copyOf(slots.values());
+    }
+
+    private static GraphMountSlot mountSlot(Object value) {
+        Map<String, Object> slot = objectMap(value);
+        int slotIndex = mountSlotIndex(slot.get("slotIndex"));
+        GraphMountZone slotZone;
+        if (slot.containsKey("points")) {
+            slotZone = mountZoneFromPoints(mountZonePoints(slot.get("points")));
+        } else {
+            double x = mountCoordinate(slot.get("x"), "x");
+            double y = mountCoordinate(slot.get("y"), "y");
+            double w = mountCoordinate(slot.get("w"), "w");
+            double h = mountCoordinate(slot.get("h"), "h");
+            slotZone = new GraphMountZone(x, y, w, h, mountZoneRectPoints(x, y, w, h), List.of());
+        }
+        return new GraphMountSlot(slotIndex, slotZone.x(), slotZone.y(), slotZone.w(), slotZone.h(), slotZone.points());
+    }
+
+    private static int mountSlotIndex(Object value) {
+        if (!(value instanceof Number) && value != null) {
+            try {
+                return mountSlotIndex(Integer.parseInt(value.toString()));
+            } catch (NumberFormatException exception) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "slotIndex가 숫자가 아닙니다.");
+            }
+        }
+        if (!(value instanceof Number number)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "slotIndex가 필요합니다.");
+        }
+        return mountSlotIndex(number.intValue());
+    }
+
+    private static int mountSlotIndex(int value) {
+        if (value < 1 || value > 4) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "slotIndex는 1~4만 허용합니다.");
+        }
+        return value;
+    }
+
+    private static List<GraphMountPoint> mountZonePoints(Object value) {
+        if (!(value instanceof List<?> rawPoints)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "zone.points는 4개 좌표 배열이어야 합니다.");
+        }
+        if (rawPoints.size() != 4) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "zone.points는 4개 좌표만 허용합니다.");
+        }
+        return rawPoints.stream()
+                .map(BuildGraphLayoutService::mountPoint)
+                .toList();
+    }
+
+    private static GraphMountPoint mountPoint(Object value) {
+        Map<String, Object> point = objectMap(value);
+        return new GraphMountPoint(
+                mountCoordinate(point.get("x"), "x"),
+                mountCoordinate(point.get("y"), "y")
+        );
+    }
+
+    private static List<GraphMountPoint> mountZoneRectPoints(double x, double y, double w, double h) {
+        return List.of(
+                new GraphMountPoint(x, y),
+                new GraphMountPoint(x + w, y),
+                new GraphMountPoint(x + w, y + h),
+                new GraphMountPoint(x, y + h)
+        );
+    }
+
+    private static double mountCoordinate(Object value, String key) {
+        if (!(value instanceof Number) && value != null) {
+            try {
+                return mountCoordinate(Double.parseDouble(value.toString()), key);
+            } catch (NumberFormatException exception) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, key + " 장착 좌표가 숫자가 아닙니다.");
+            }
+        }
+        return mountCoordinate(value == null ? Double.NaN : ((Number) value).doubleValue(), key);
+    }
+
+    private static double mountCoordinate(double value, String key) {
+        if (!Double.isFinite(value) || value < 0 || value > 100) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, key + " 장착 좌표 범위(0~100)가 올바르지 않습니다.");
+        }
+        return value;
+    }
+
+    private static Map<String, GraphMount> parseMounts(String json) {
+        if (json == null || json.isBlank()) {
+            return Map.of();
+        }
+        try {
+            Map<String, Object> parsed = OBJECT_MAPPER.readValue(json, MAP_TYPE);
+            return normalizeMounts(Map.of("mounts", parsed));
+        } catch (JsonProcessingException exception) {
+            return Map.of();
+        }
+    }
+
+    private static Map<String, Object> mountMap(Map<String, GraphMount> mounts) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        mounts.forEach((category, mount) -> result.put(category, mount.toMap()));
+        return result;
+    }
+
+    private record SavedLayout(
+            Map<String, GraphPosition> positions,
+            Map<String, GraphAnchor> anchors,
+            Map<String, GraphMount> mounts,
+            Object updatedAt
+    ) {
     }
 
     public record GraphPosition(int x, int y) {
@@ -305,6 +544,52 @@ public class BuildGraphLayoutService {
     public record GraphAnchor(GraphPoint card, GraphPoint part) {
         Map<String, Object> toMap() {
             return Map.of("card", card.toMap(), "part", part.toMap());
+        }
+    }
+
+    public record GraphMountPart(double x, double y, double w) {
+        Map<String, Object> toMap() {
+            return Map.of("x", x, "y", y, "w", w);
+        }
+    }
+
+    public record GraphMountPoint(double x, double y) {
+        Map<String, Object> toMap() {
+            return Map.of("x", x, "y", y);
+        }
+    }
+
+    public record GraphMountSlot(int slotIndex, double x, double y, double w, double h, List<GraphMountPoint> points) {
+        Map<String, Object> toMap() {
+            return Map.of(
+                    "slotIndex", slotIndex,
+                    "x", x,
+                    "y", y,
+                    "w", w,
+                    "h", h,
+                    "points", points.stream().map(GraphMountPoint::toMap).toList()
+            );
+        }
+    }
+
+    public record GraphMountZone(double x, double y, double w, double h, List<GraphMountPoint> points, List<GraphMountSlot> slots) {
+        Map<String, Object> toMap() {
+            Map<String, Object> result = new LinkedHashMap<>();
+            result.put("x", x);
+            result.put("y", y);
+            result.put("w", w);
+            result.put("h", h);
+            result.put("points", points.stream().map(GraphMountPoint::toMap).toList());
+            if (!slots.isEmpty()) {
+                result.put("slots", slots.stream().map(GraphMountSlot::toMap).toList());
+            }
+            return result;
+        }
+    }
+
+    public record GraphMount(GraphMountPart part, GraphMountZone zone) {
+        Map<String, Object> toMap() {
+            return Map.of("part", part.toMap(), "zone", zone.toMap());
         }
     }
 }

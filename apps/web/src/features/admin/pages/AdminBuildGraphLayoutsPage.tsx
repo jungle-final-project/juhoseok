@@ -9,11 +9,22 @@ import {
   SLOT_BOARD_ISO_SCENE,
   SLOT_CONFIGS,
   SLOT_ISO_ART,
+  clampSlotBoardMount,
+  clampSlotBoardMountPart,
+  clampSlotBoardMountZone,
   clampSlotBoardPosition,
+  defaultSlotBoardMounts,
   defaultSlotBoardPositions,
+  mergeSlotBoardMounts,
   mergeSlotBoardPositions,
   slotConfigFor,
   slotLayoutWithPosition,
+  type SlotBoardMount,
+  type SlotBoardMountPart,
+  type SlotBoardMountPoint,
+  type SlotBoardMountSlot,
+  type SlotBoardMountZone,
+  type SlotBoardMounts,
   type SlotBoardPosition,
   type SlotConfig
 } from '../../parts/components/slot-board/slotBoardConfig';
@@ -43,6 +54,25 @@ type AnchorDragState = {
   pointerOffsetX: number;
   pointerOffsetY: number;
 };
+
+type MountDragState =
+  | {
+      kind: 'part';
+      pointerOffsetX: number;
+      pointerOffsetY: number;
+    }
+  | {
+      kind: 'zone';
+      pointerOffsetX: number;
+      pointerOffsetY: number;
+      startZone: SlotBoardMountZone;
+    }
+  | {
+      kind: 'zone-point';
+      pointIndex: number;
+      pointerOffsetX: number;
+      pointerOffsetY: number;
+    };
 
 function clamp01(value: number): number {
   return Math.round(Math.min(100, Math.max(0, value)));
@@ -91,22 +121,27 @@ export function AdminBuildGraphLayoutsPage() {
   const dragRef = useRef<DragState | null>(null);
   const anchorBoardRef = useRef<HTMLDivElement | null>(null);
   const anchorDragRef = useRef<AnchorDragState | null>(null);
+  const mountBoardRef = useRef<HTMLDivElement | null>(null);
+  const mountDragRef = useRef<MountDragState | null>(null);
   const [positions, setPositions] = useState<Record<PartCategory, SlotBoardPosition>>(() => defaultSlotBoardPositions());
   const [anchors, setAnchors] = useState<Record<PartCategory, AnchorPair>>(() => defaultAnchors());
+  const [mounts, setMounts] = useState<SlotBoardMounts>(() => defaultSlotBoardMounts());
   const [saveState, setSaveState] = useState<SaveState>('idle');
   const [draggingCategory, setDraggingCategory] = useState<PartCategory | null>(null);
   const [selectedAnchorCategory, setSelectedAnchorCategory] = useState<PartCategory>('CPU');
   const [draggingAnchor, setDraggingAnchor] = useState<{ category: PartCategory; kind: AnchorKind } | null>(null);
+  const [draggingMount, setDraggingMount] = useState<MountDragState['kind'] | null>(null);
 
   const layoutQuery = useQuery({
     queryKey: ['admin-build-graph-layout-default'],
     queryFn: getDefaultBuildGraphLayout
   });
   const saveMutation = useMutation({
-    mutationFn: () => saveDefaultBuildGraphLayout(positions, anchors),
+    mutationFn: () => saveDefaultBuildGraphLayout(positions, anchors, mounts as Record<string, SlotBoardMount>),
     onSuccess: (layout) => {
       setPositions(mergeSlotBoardPositions(layout.positions));
       setAnchors(mergeAnchors(layout.anchors));
+      setMounts(mergeSlotBoardMounts(layout.mounts));
       setSaveState('saved');
     }
   });
@@ -115,6 +150,7 @@ export function AdminBuildGraphLayoutsPage() {
     onSuccess: (layout) => {
       setPositions(mergeSlotBoardPositions(layout.positions));
       setAnchors(mergeAnchors(layout.anchors));
+      setMounts(mergeSlotBoardMounts(layout.mounts));
       setSaveState('reset');
     }
   });
@@ -123,6 +159,7 @@ export function AdminBuildGraphLayoutsPage() {
     if (layoutQuery.data) {
       setPositions(mergeSlotBoardPositions(layoutQuery.data.positions));
       setAnchors(mergeAnchors(layoutQuery.data.anchors));
+      setMounts(mergeSlotBoardMounts(layoutQuery.data.mounts));
       setSaveState('idle');
     }
   }, [layoutQuery.data]);
@@ -217,10 +254,100 @@ export function AdminBuildGraphLayoutsPage() {
     };
   }, [draggingAnchor]);
 
+  useEffect(() => {
+    if (!draggingMount) {
+      return;
+    }
+
+    const previousUserSelect = document.body.style.userSelect;
+    document.body.style.userSelect = 'none';
+
+    const handlePointerMove = (event: PointerEvent) => {
+      const board = mountBoardRef.current;
+      const drag = mountDragRef.current;
+      if (!board || !drag) {
+        return;
+      }
+      const rect = board.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) {
+        return;
+      }
+      if (drag.kind === 'part') {
+        const nextPart: SlotBoardMountPart = {
+          x: ((event.clientX - rect.left - drag.pointerOffsetX) / rect.width) * 100,
+          y: ((event.clientY - rect.top - drag.pointerOffsetY) / rect.height) * 100,
+          w: gpuMount.part.w
+        };
+        updateGpuMount({ part: clampSlotBoardMountPart(nextPart) });
+        return;
+      }
+      if (drag.kind === 'zone') {
+        const nextX = ((event.clientX - rect.left - drag.pointerOffsetX) / rect.width) * 100;
+        const nextY = ((event.clientY - rect.top - drag.pointerOffsetY) / rect.height) * 100;
+        updateGpuMount({ zone: moveMountZone(drag.startZone, nextX - drag.startZone.x, nextY - drag.startZone.y) });
+        return;
+      }
+      if (drag.kind === 'zone-point') {
+        const nextPoint: SlotBoardMountPoint = {
+          x: ((event.clientX - rect.left - drag.pointerOffsetX) / rect.width) * 100,
+          y: ((event.clientY - rect.top - drag.pointerOffsetY) / rect.height) * 100
+        };
+        updateGpuMount({
+          zone: updateMountZonePoint(gpuMount.zone, drag.pointIndex, nextPoint)
+        });
+      }
+    };
+
+    const stopDrag = () => {
+      mountDragRef.current = null;
+      setDraggingMount(null);
+    };
+
+    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('pointerup', stopDrag);
+    window.addEventListener('pointercancel', stopDrag);
+    return () => {
+      document.body.style.userSelect = previousUserSelect;
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', stopDrag);
+      window.removeEventListener('pointercancel', stopDrag);
+    };
+  }, [draggingMount, mounts]);
+
   const slotLayouts = useMemo(() => SLOT_CONFIGS.map((slot) => ({
     slot,
     layout: slotLayoutWithPosition(slot, positions[slot.category])
   })), [positions]);
+  const gpuMount = clampSlotBoardMount(mounts.GPU ?? defaultSlotBoardMounts().GPU!);
+  const ramMount = clampSlotBoardMount(mounts.RAM ?? defaultSlotBoardMounts().RAM!, 'RAM');
+
+  const updateGpuMount = (patch: Partial<SlotBoardMount>) => {
+    setMounts((current) => {
+      const currentGpu = clampSlotBoardMount(current.GPU ?? defaultSlotBoardMounts().GPU!);
+      return {
+        ...current,
+        GPU: clampSlotBoardMount({
+          part: patch.part ?? currentGpu.part,
+          zone: patch.zone ?? currentGpu.zone
+        })
+      };
+    });
+    setSaveState('dirty');
+  };
+
+  const updateRamMount = (patch: Partial<SlotBoardMount>) => {
+    setMounts((current) => {
+      const currentRam = clampSlotBoardMount(current.RAM ?? defaultSlotBoardMounts().RAM!, 'RAM');
+      return {
+        ...current,
+        RAM: clampSlotBoardMount({
+          part: patch.part ?? currentRam.part,
+          zone: patch.zone ?? currentRam.zone
+        }, 'RAM')
+      };
+    });
+    setSaveState('dirty');
+  };
 
   const startDrag = (event: ReactPointerEvent<HTMLButtonElement>, slot: SlotConfig) => {
     if (event.button !== 0) {
@@ -263,6 +390,123 @@ export function AdminBuildGraphLayoutsPage() {
       pointerOffsetY: event.clientY - rect.top - (point.y / 100) * rect.height
     };
     setDraggingAnchor({ category, kind });
+  };
+
+  const startMountDrag = (event: ReactPointerEvent<HTMLButtonElement>, kind: MountDragState['kind'], pointIndex?: number) => {
+    if (event.button !== 0) {
+      return;
+    }
+    const board = mountBoardRef.current;
+    if (!board) {
+      return;
+    }
+    const rect = board.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) {
+      return;
+    }
+    if (kind === 'part') {
+      mountDragRef.current = {
+        kind,
+        pointerOffsetX: event.clientX - rect.left - (gpuMount.part.x / 100) * rect.width,
+        pointerOffsetY: event.clientY - rect.top - (gpuMount.part.y / 100) * rect.height
+      };
+    } else if (kind === 'zone') {
+      mountDragRef.current = {
+        kind,
+        pointerOffsetX: event.clientX - rect.left - (gpuMount.zone.x / 100) * rect.width,
+        pointerOffsetY: event.clientY - rect.top - (gpuMount.zone.y / 100) * rect.height,
+        startZone: gpuMount.zone
+      };
+    } else if (kind === 'zone-point' && pointIndex !== undefined) {
+      const point = gpuMount.zone.points?.[pointIndex];
+      if (!point) {
+        return;
+      }
+      mountDragRef.current = {
+        kind,
+        pointIndex,
+        pointerOffsetX: event.clientX - rect.left - (point.x / 100) * rect.width,
+        pointerOffsetY: event.clientY - rect.top - (point.y / 100) * rect.height
+      };
+    }
+    setDraggingMount(kind);
+  };
+
+  const handleMountPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const board = mountBoardRef.current;
+    const drag = mountDragRef.current;
+    if (!drag || !board) {
+      return;
+    }
+    const rect = board.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) {
+      return;
+    }
+    if (drag.kind === 'part') {
+      updateGpuMount({
+        part: clampSlotBoardMountPart({
+          x: ((event.clientX - rect.left - drag.pointerOffsetX) / rect.width) * 100,
+          y: ((event.clientY - rect.top - drag.pointerOffsetY) / rect.height) * 100,
+          w: gpuMount.part.w
+        })
+      });
+      return;
+    }
+    if (drag.kind === 'zone') {
+      const nextX = ((event.clientX - rect.left - drag.pointerOffsetX) / rect.width) * 100;
+      const nextY = ((event.clientY - rect.top - drag.pointerOffsetY) / rect.height) * 100;
+      updateGpuMount({ zone: moveMountZone(drag.startZone, nextX - drag.startZone.x, nextY - drag.startZone.y) });
+      return;
+    }
+    if (drag.kind === 'zone-point') {
+      const nextPoint: SlotBoardMountPoint = {
+        x: ((event.clientX - rect.left - drag.pointerOffsetX) / rect.width) * 100,
+        y: ((event.clientY - rect.top - drag.pointerOffsetY) / rect.height) * 100
+      };
+      updateGpuMount({
+        zone: updateMountZonePoint(gpuMount.zone, drag.pointIndex, nextPoint)
+      });
+    }
+  };
+
+  const stopMountDrag = () => {
+    mountDragRef.current = null;
+    setDraggingMount(null);
+  };
+
+  const handleMountKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>, kind: MountDragState['kind'], pointIndex?: number) => {
+    const step = event.shiftKey ? 5 : 1;
+    const delta = {
+      ArrowLeft: { x: -step, y: 0 },
+      ArrowRight: { x: step, y: 0 },
+      ArrowUp: { x: 0, y: -step },
+      ArrowDown: { x: 0, y: step }
+    }[event.key];
+    if (!delta) {
+      return;
+    }
+    event.preventDefault();
+    if (kind === 'part') {
+      updateGpuMount({
+        part: clampSlotBoardMountPart({
+          ...gpuMount.part,
+          x: gpuMount.part.x + delta.x,
+          y: gpuMount.part.y + delta.y
+        })
+      });
+    } else if (kind === 'zone') {
+      updateGpuMount({
+        zone: moveMountZone(gpuMount.zone, delta.x, delta.y)
+      });
+    } else if (kind === 'zone-point' && pointIndex !== undefined) {
+      const point = gpuMount.zone.points?.[pointIndex];
+      if (!point) {
+        return;
+      }
+      updateGpuMount({
+        zone: updateMountZonePoint(gpuMount.zone, pointIndex, { x: point.x + delta.x, y: point.y + delta.y })
+      });
+    }
   };
 
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>, category: PartCategory) => {
@@ -326,7 +570,7 @@ export function AdminBuildGraphLayoutsPage() {
               type="button"
               onClick={() => saveMutation.mutate()}
               disabled={saveMutation.isPending || resetMutation.isPending}
-              className="inline-flex items-center gap-2 rounded bg-brand-blue px-4 py-2 text-sm font-bold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-500"
+              className="inline-flex items-center gap-2 rounded bg-brand-blue px-4 py-2 text-sm font-bold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
             >
               <Save size={15} />
               {saveMutation.isPending ? '저장 중' : '저장하기'}
@@ -371,6 +615,110 @@ export function AdminBuildGraphLayoutsPage() {
               ))}
             </div>
           </div>
+        </section>
+
+        <section className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
+          <div className="border-b border-slate-200 px-5 py-3">
+            <h2 className="text-sm font-black text-brand-navy">3D 장착 공간 배치</h2>
+            <p className="mt-1 text-xs text-slate-500">
+              GPU는 단일 PCIe 영역, RAM은 DIMM 4개 슬롯 영역을 조정합니다. 파란 점선 영역은 self-quote의 장착 안내선으로 표시됩니다.
+            </p>
+          </div>
+          <div className="grid gap-4 bg-[linear-gradient(180deg,#f8fafc_0%,#ffffff_100%)] p-4 lg:grid-cols-[minmax(0,1fr)_280px]">
+            <div
+              ref={mountBoardRef}
+              data-testid="admin-gpu-mount-board"
+              onPointerMove={handleMountPointerMove}
+              onPointerUp={stopMountDrag}
+              onPointerCancel={stopMountDrag}
+              className="relative aspect-[16/8.4] overflow-hidden rounded-lg border border-slate-200 bg-[#f6fbff] bg-contain bg-center bg-no-repeat"
+              style={{ backgroundImage: `url(${SLOT_BOARD_ISO_SCENE})` }}
+            >
+              <svg
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 z-10 h-full w-full"
+                viewBox="0 0 100 100"
+                preserveAspectRatio="none"
+              >
+                <polygon
+                  data-testid="admin-gpu-mount-zone-polygon"
+                  points={mountZonePolygonPoints(gpuMount.zone)}
+                  className="fill-sky-400/10 stroke-sky-400"
+                  strokeWidth="0.45"
+                  strokeDasharray="1.4 1.1"
+                  vectorEffect="non-scaling-stroke"
+                />
+              </svg>
+              <button
+                type="button"
+                data-testid="admin-gpu-mount-zone"
+                aria-label="GPU 장착 공간 이동"
+                title="GPU 장착 공간 이동"
+                onPointerDown={(event) => startMountDrag(event, 'zone')}
+                onKeyDown={(event) => handleMountKeyDown(event, 'zone')}
+                style={mountZoneStyle(gpuMount.zone)}
+                className={`absolute z-20 touch-none cursor-grab rounded text-left transition focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue ${
+                  draggingMount === 'zone' ? 'cursor-grabbing bg-sky-400/10 ring-4 ring-sky-100' : ''
+                }`}
+              >
+                <span className="absolute left-2 top-1 rounded bg-white/90 px-1.5 py-0.5 text-[10px] font-black text-sky-700 shadow-sm">GPU 장착 공간</span>
+              </button>
+              {gpuMount.zone.points?.map((point, index) => (
+                <button
+                  key={index}
+                  type="button"
+                  data-testid={`admin-gpu-mount-zone-point-${index}`}
+                  aria-label={`GPU 장착 공간 ${index + 1}번 꼭짓점 이동`}
+                  title={`GPU 장착 공간 ${index + 1}번 꼭짓점 이동`}
+                  onPointerDown={(event) => startMountDrag(event, 'zone-point', index)}
+                  onKeyDown={(event) => handleMountKeyDown(event, 'zone-point', index)}
+                  style={mountZonePointStyle(point)}
+                  className={`absolute z-40 h-4 w-4 touch-none cursor-move rounded-full border-2 border-white bg-sky-500 shadow-sm transition focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue ${
+                    draggingMount === 'zone-point' ? 'scale-125 ring-4 ring-sky-100' : ''
+                  }`}
+                >
+                  <span className="sr-only">{index + 1}번 꼭짓점</span>
+                </button>
+              ))}
+              <button
+                type="button"
+                data-testid="admin-gpu-mount-part"
+                aria-label="GPU 부품 위치 이동"
+                title="GPU 부품 위치 이동"
+                onPointerDown={(event) => startMountDrag(event, 'part')}
+                onKeyDown={(event) => handleMountKeyDown(event, 'part')}
+                style={mountPartStyle(gpuMount.part)}
+                className={`absolute z-30 touch-none cursor-grab focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue ${
+                  draggingMount === 'part' ? 'cursor-grabbing drop-shadow-lg' : ''
+                }`}
+              >
+                <span className="absolute -top-6 left-0 whitespace-nowrap rounded bg-white px-2 py-1 text-[10px] font-black text-brand-blue shadow-sm">GPU 부품 위치</span>
+                <img src={SLOT_ISO_ART.GPU.src} alt="" aria-hidden="true" className="w-full select-none" draggable={false} />
+              </button>
+            </div>
+            <div className="rounded border border-slate-200 bg-white p-4">
+              <h3 className="text-xs font-black text-brand-navy">GPU mount 좌표</h3>
+              <div data-testid="admin-gpu-mount-readout" className="mt-3 space-y-2 text-xs">
+                <div className="rounded bg-slate-50 px-3 py-2 font-mono text-slate-600">
+                  부품 x {formatMountNumber(gpuMount.part.x)} · y {formatMountNumber(gpuMount.part.y)} · w {formatMountNumber(gpuMount.part.w)}
+                </div>
+                <div className="rounded bg-slate-50 px-3 py-2 font-mono text-slate-600">
+                  공간 x {formatMountNumber(gpuMount.zone.x)} · y {formatMountNumber(gpuMount.zone.y)} · w {formatMountNumber(gpuMount.zone.w)} · h {formatMountNumber(gpuMount.zone.h)}
+                </div>
+                <div className="grid gap-1 rounded bg-slate-50 px-3 py-2 font-mono text-slate-600">
+                  {gpuMount.zone.points?.map((point, index) => (
+                    <div key={index}>
+                      점 {index + 1} x {formatMountNumber(point.x)} · y {formatMountNumber(point.y)}
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <p className="mt-3 break-keep text-xs leading-5 text-slate-500">
+                좌표는 3D scene 기준 percent입니다. 저장 후 사용자 self-quote의 GPU 이미지와 장착 안내선에 반영됩니다.
+              </p>
+            </div>
+          </div>
+          <RamMountEditorSection mount={ramMount} onChange={updateRamMount} />
         </section>
 
         <section className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
@@ -462,6 +810,346 @@ export function AdminBuildGraphLayoutsPage() {
       </div>
     </AdminShell>
   );
+}
+
+type RamMountDragState =
+  | {
+      kind: 'part';
+      pointerOffsetX: number;
+      pointerOffsetY: number;
+    }
+  | {
+      kind: 'slot';
+      slotIndex: number;
+      pointerOffsetX: number;
+      pointerOffsetY: number;
+      startSlot: SlotBoardMountSlot;
+    }
+  | {
+      kind: 'slot-point';
+      slotIndex: number;
+      pointIndex: number;
+      pointerOffsetX: number;
+      pointerOffsetY: number;
+    };
+
+type RamMountDragSeed =
+  | { kind: 'part' }
+  | { kind: 'slot'; slotIndex: number; startSlot: SlotBoardMountSlot }
+  | { kind: 'slot-point'; slotIndex: number; pointIndex: number };
+
+function RamMountEditorSection({
+  mount,
+  onChange
+}: {
+  mount: SlotBoardMount;
+  onChange: (patch: Partial<SlotBoardMount>) => void;
+}) {
+  const boardRef = useRef<HTMLDivElement | null>(null);
+  const dragRef = useRef<RamMountDragState | null>(null);
+  const [dragging, setDragging] = useState<string | null>(null);
+  const slots = mount.zone.slots ?? [];
+
+  const updatePart = (part: SlotBoardMountPart) => {
+    onChange({ part: clampSlotBoardMountPart(part) });
+  };
+
+  const updateZone = (zone: SlotBoardMountZone) => {
+    onChange({ zone: clampSlotBoardMountZone(zone, 'RAM') });
+  };
+
+  const startRamDrag = (
+    event: ReactPointerEvent<HTMLButtonElement>,
+    drag: RamMountDragSeed
+  ) => {
+    if (event.button !== 0) {
+      return;
+    }
+    const board = boardRef.current;
+    if (!board) {
+      return;
+    }
+    const rect = board.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) {
+      return;
+    }
+    if (drag.kind === 'part') {
+      dragRef.current = {
+        kind: 'part',
+        pointerOffsetX: event.clientX - rect.left - (mount.part.x / 100) * rect.width,
+        pointerOffsetY: event.clientY - rect.top - (mount.part.y / 100) * rect.height
+      };
+      setDragging('part');
+      return;
+    }
+    if (drag.kind === 'slot') {
+      dragRef.current = {
+        ...drag,
+        pointerOffsetX: event.clientX - rect.left - (drag.startSlot.x / 100) * rect.width,
+        pointerOffsetY: event.clientY - rect.top - (drag.startSlot.y / 100) * rect.height
+      };
+      setDragging(`slot-${drag.slotIndex}`);
+      return;
+    }
+    const slot = slots.find((entry) => entry.slotIndex === drag.slotIndex);
+    const point = slot?.points[drag.pointIndex];
+    if (!point) {
+      return;
+    }
+    dragRef.current = {
+      ...drag,
+      pointerOffsetX: event.clientX - rect.left - (point.x / 100) * rect.width,
+      pointerOffsetY: event.clientY - rect.top - (point.y / 100) * rect.height
+    };
+    setDragging(`slot-${drag.slotIndex}-point-${drag.pointIndex}`);
+  };
+
+  const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const board = boardRef.current;
+    const drag = dragRef.current;
+    if (!board || !drag) {
+      return;
+    }
+    const rect = board.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) {
+      return;
+    }
+    const nextX = ((event.clientX - rect.left - drag.pointerOffsetX) / rect.width) * 100;
+    const nextY = ((event.clientY - rect.top - drag.pointerOffsetY) / rect.height) * 100;
+    if (drag.kind === 'part') {
+      updatePart({ ...mount.part, x: nextX, y: nextY });
+      return;
+    }
+    if (drag.kind === 'slot') {
+      updateZone(updateMountSlot(mount.zone, moveMountSlot(drag.startSlot, nextX - drag.startSlot.x, nextY - drag.startSlot.y)));
+      return;
+    }
+    updateZone(updateMountSlotPoint(mount.zone, drag.slotIndex, drag.pointIndex, { x: nextX, y: nextY }));
+  };
+
+  const stopRamDrag = () => {
+    dragRef.current = null;
+    setDragging(null);
+  };
+
+  const handleRamKeyDown = (
+    event: ReactKeyboardEvent<HTMLButtonElement>,
+    kind: RamMountDragState['kind'],
+    slotIndex?: number,
+    pointIndex?: number
+  ) => {
+    const step = event.shiftKey ? 5 : 1;
+    const delta = {
+      ArrowLeft: { x: -step, y: 0 },
+      ArrowRight: { x: step, y: 0 },
+      ArrowUp: { x: 0, y: -step },
+      ArrowDown: { x: 0, y: step }
+    }[event.key];
+    if (!delta) {
+      return;
+    }
+    event.preventDefault();
+    if (kind === 'part') {
+      updatePart({ ...mount.part, x: mount.part.x + delta.x, y: mount.part.y + delta.y });
+      return;
+    }
+    const slot = slots.find((entry) => entry.slotIndex === slotIndex);
+    if (!slot) {
+      return;
+    }
+    if (kind === 'slot') {
+      updateZone(updateMountSlot(mount.zone, moveMountSlot(slot, delta.x, delta.y)));
+      return;
+    }
+    const point = slot.points[pointIndex ?? -1];
+    if (!point || pointIndex === undefined) {
+      return;
+    }
+    updateZone(updateMountSlotPoint(mount.zone, slot.slotIndex, pointIndex, { x: point.x + delta.x, y: point.y + delta.y }));
+  };
+
+  return (
+    <div className="grid gap-4 border-t border-slate-200 bg-[linear-gradient(180deg,#f8fafc_0%,#ffffff_100%)] p-4 lg:grid-cols-[minmax(0,1fr)_280px]">
+      <div
+        ref={boardRef}
+        data-testid="admin-ram-mount-board"
+        onPointerMove={handlePointerMove}
+        onPointerUp={stopRamDrag}
+        onPointerCancel={stopRamDrag}
+        className="relative aspect-[16/8.4] overflow-hidden rounded-lg border border-slate-200 bg-[#f6fbff] bg-contain bg-center bg-no-repeat"
+        style={{ backgroundImage: `url(${SLOT_BOARD_ISO_SCENE})` }}
+      >
+        <svg aria-hidden="true" className="pointer-events-none absolute inset-0 z-10 h-full w-full" viewBox="0 0 100 100" preserveAspectRatio="none">
+          {slots.map((slot) => (
+            <polygon
+              key={slot.slotIndex}
+              data-testid={`admin-ram-mount-slot-${slot.slotIndex}-polygon`}
+              points={mountZonePolygonPoints(slot)}
+              className="fill-sky-400/10 stroke-sky-400"
+              strokeWidth="0.45"
+              strokeDasharray="1.4 1.1"
+              vectorEffect="non-scaling-stroke"
+            />
+          ))}
+        </svg>
+        {slots.map((slot) => (
+          <button
+            key={slot.slotIndex}
+            type="button"
+            data-testid={`admin-ram-mount-slot-${slot.slotIndex}`}
+            aria-label={`RAM ${slot.slotIndex}번 장착 슬롯 이동`}
+            title={`RAM ${slot.slotIndex}번 장착 슬롯 이동`}
+            onPointerDown={(event) => startRamDrag(event, { kind: 'slot', slotIndex: slot.slotIndex, startSlot: slot })}
+            onKeyDown={(event) => handleRamKeyDown(event, 'slot', slot.slotIndex)}
+            style={mountZoneStyle(slot)}
+            className={`absolute z-20 touch-none cursor-grab rounded text-left transition focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue ${
+              dragging === `slot-${slot.slotIndex}` ? 'cursor-grabbing bg-sky-400/10 ring-4 ring-sky-100' : ''
+            }`}
+          >
+            <span className="absolute left-1 top-1 rounded bg-white/90 px-1.5 py-0.5 text-[10px] font-black text-sky-700 shadow-sm">RAM {slot.slotIndex}</span>
+          </button>
+        ))}
+        {slots.flatMap((slot) => slot.points.map((point, pointIndex) => (
+          <button
+            key={`${slot.slotIndex}-${pointIndex}`}
+            type="button"
+            data-testid={`admin-ram-mount-slot-${slot.slotIndex}-point-${pointIndex}`}
+            aria-label={`RAM ${slot.slotIndex}번 슬롯 ${pointIndex + 1}번 꼭짓점 이동`}
+            title={`RAM ${slot.slotIndex}번 슬롯 ${pointIndex + 1}번 꼭짓점 이동`}
+            onPointerDown={(event) => startRamDrag(event, { kind: 'slot-point', slotIndex: slot.slotIndex, pointIndex })}
+            onKeyDown={(event) => handleRamKeyDown(event, 'slot-point', slot.slotIndex, pointIndex)}
+            style={mountZonePointStyle(point)}
+            className={`absolute z-40 h-4 w-4 touch-none cursor-move rounded-full border-2 border-white bg-sky-500 shadow-sm transition focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue ${
+              dragging === `slot-${slot.slotIndex}-point-${pointIndex}` ? 'scale-125 ring-4 ring-sky-100' : ''
+            }`}
+          >
+            <span className="sr-only">RAM {slot.slotIndex}번 슬롯 {pointIndex + 1}번 꼭짓점</span>
+          </button>
+        )))}
+        <button
+          type="button"
+          data-testid="admin-ram-mount-part"
+          aria-label="RAM 부품 위치 이동"
+          title="RAM 부품 위치 이동"
+          onPointerDown={(event) => startRamDrag(event, { kind: 'part' })}
+          onKeyDown={(event) => handleRamKeyDown(event, 'part')}
+          style={mountPartStyle(mount.part)}
+          className={`absolute z-30 touch-none cursor-grab focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue ${
+            dragging === 'part' ? 'cursor-grabbing drop-shadow-lg' : ''
+          }`}
+        >
+          <span className="absolute -top-6 left-0 whitespace-nowrap rounded bg-white px-2 py-1 text-[10px] font-black text-brand-blue shadow-sm">RAM 부품 위치</span>
+          <img src={SLOT_ISO_ART.RAM.src} alt="" aria-hidden="true" className="w-full select-none" draggable={false} />
+        </button>
+      </div>
+      <div className="rounded border border-slate-200 bg-white p-4">
+        <h3 className="text-xs font-black text-brand-navy">RAM mount 좌표</h3>
+        <div data-testid="admin-ram-mount-readout" className="mt-3 space-y-2 text-xs">
+          <div className="rounded bg-slate-50 px-3 py-2 font-mono text-slate-600">
+            부품 x {formatMountNumber(mount.part.x)} · y {formatMountNumber(mount.part.y)} · w {formatMountNumber(mount.part.w)}
+          </div>
+          {slots.map((slot) => (
+            <div key={slot.slotIndex} className="rounded bg-slate-50 px-3 py-2 font-mono text-slate-600">
+              슬롯 {slot.slotIndex} x {formatMountNumber(slot.x)} · y {formatMountNumber(slot.y)} · w {formatMountNumber(slot.w)} · h {formatMountNumber(slot.h)}
+            </div>
+          ))}
+        </div>
+        <p className="mt-3 break-keep text-xs leading-5 text-slate-500">
+          RAM은 DIMM 슬롯 4개를 각각 4점 polygon으로 저장합니다. 각 슬롯은 self-quote에서 개별 장착 안내선으로 표시됩니다.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function mountPartStyle(part: SlotBoardMountPart): CSSProperties {
+  return {
+    left: `${part.x}%`,
+    top: `${part.y}%`,
+    width: `${part.w}%`,
+    height: `${part.w * 0.45}%`
+  };
+}
+
+function mountZoneStyle(zone: SlotBoardMountZone): CSSProperties {
+  return {
+    left: `${zone.x}%`,
+    top: `${zone.y}%`,
+    width: `${zone.w}%`,
+    height: `${zone.h}%`
+  };
+}
+
+function mountZonePointStyle(point: SlotBoardMountPoint): CSSProperties {
+  return {
+    left: `${point.x}%`,
+    top: `${point.y}%`,
+    transform: 'translate(-50%, -50%)'
+  };
+}
+
+function mountZonePolygonPoints(zone: SlotBoardMountZone) {
+  return (zone.points ?? []).map((point) => `${formatMountNumber(point.x)},${formatMountNumber(point.y)}`).join(' ');
+}
+
+function moveMountZone(zone: SlotBoardMountZone, deltaX: number, deltaY: number): SlotBoardMountZone {
+  return clampSlotBoardMountZone({
+    ...zone,
+    points: zone.points?.map((point) => ({ x: point.x + deltaX, y: point.y + deltaY }))
+  });
+}
+
+function updateMountZonePoint(zone: SlotBoardMountZone, pointIndex: number, nextPoint: SlotBoardMountPoint): SlotBoardMountZone {
+  return clampSlotBoardMountZone({
+    ...zone,
+    points: zone.points?.map((point, index) => (index === pointIndex ? nextPoint : point))
+  });
+}
+
+function moveMountSlot(slot: SlotBoardMountSlot, deltaX: number, deltaY: number): SlotBoardMountSlot {
+  const moved = clampSlotBoardMountZone({
+    x: slot.x + deltaX,
+    y: slot.y + deltaY,
+    w: slot.w,
+    h: slot.h,
+    points: slot.points.map((point) => ({ x: point.x + deltaX, y: point.y + deltaY }))
+  });
+  return {
+    slotIndex: slot.slotIndex,
+    x: moved.x,
+    y: moved.y,
+    w: moved.w,
+    h: moved.h,
+    points: moved.points ?? []
+  };
+}
+
+function updateMountSlot(zone: SlotBoardMountZone, nextSlot: SlotBoardMountSlot): SlotBoardMountZone {
+  const slots = zone.slots?.map((slot) => (slot.slotIndex === nextSlot.slotIndex ? nextSlot : slot)) ?? [nextSlot];
+  return clampSlotBoardMountZone({ ...zone, slots }, 'RAM');
+}
+
+function updateMountSlotPoint(
+  zone: SlotBoardMountZone,
+  slotIndex: number,
+  pointIndex: number,
+  nextPoint: SlotBoardMountPoint
+): SlotBoardMountZone {
+  const slots = zone.slots?.map((slot) => {
+    if (slot.slotIndex !== slotIndex) {
+      return slot;
+    }
+    const nextSlot = {
+      ...slot,
+      points: slot.points.map((point, index) => (index === pointIndex ? nextPoint : point))
+    };
+    return moveMountSlot(nextSlot, 0, 0);
+  }) ?? [];
+  return clampSlotBoardMountZone({ ...zone, slots }, 'RAM');
+}
+
+function formatMountNumber(value: number) {
+  return Number.isInteger(value) ? String(value) : value.toFixed(2).replace(/0+$/, '').replace(/\.$/, '');
 }
 
 function SlotLayoutCard({

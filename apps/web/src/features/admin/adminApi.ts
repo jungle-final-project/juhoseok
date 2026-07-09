@@ -206,11 +206,35 @@ export type BuildGraphAnchor = {
   part: BuildGraphAnchorPoint;
 };
 
+export type BuildGraphMount = {
+  part: {
+    x: number;
+    y: number;
+    w: number;
+  };
+  zone: {
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+    points?: Array<{ x: number; y: number }>;
+    slots?: Array<{
+      slotIndex: number;
+      x: number;
+      y: number;
+      w: number;
+      h: number;
+      points: Array<{ x: number; y: number }>;
+    }>;
+  };
+};
+
 export type BuildGraphLayout = {
   layoutKey: 'DEFAULT' | string;
   source?: 'DEFAULT' | 'SAVED' | string;
   positions: Record<string, BuildGraphLayoutPosition>;
   anchors?: Record<string, BuildGraphAnchor>;
+  mounts?: Record<string, BuildGraphMount>;
   updatedAt?: string | null;
 };
 
@@ -899,11 +923,12 @@ export function getDefaultBuildGraphLayout() {
 
 export function saveDefaultBuildGraphLayout(
   positions: Record<string, BuildGraphLayoutPosition>,
-  anchors: Record<string, BuildGraphAnchor>
+  anchors: Record<string, BuildGraphAnchor>,
+  mounts: Record<string, BuildGraphMount>
 ) {
   return api<BuildGraphLayout>('/api/admin/build-graph-layouts/default', {
     method: 'PUT',
-    body: JSON.stringify({ positions, anchors })
+    body: JSON.stringify({ positions, anchors, mounts })
   });
 }
 

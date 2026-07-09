@@ -939,7 +939,28 @@ test('admin can drag self quote slot cards and save the fixed board layout', asy
     });
   });
 
-  let savedPayload: { positions?: Record<string, { x: number; y: number }> } | null = null;
+  let savedPayload: {
+    positions?: Record<string, { x: number; y: number }>;
+    anchors?: Record<string, { card: { x: number; y: number }; part: { x: number; y: number } }>;
+    mounts?: Record<string, {
+      part: { x: number; y: number; w: number };
+      zone: {
+        x: number;
+        y: number;
+        w: number;
+        h: number;
+        points?: Array<{ x: number; y: number }>;
+        slots?: Array<{
+          slotIndex: number;
+          x: number;
+          y: number;
+          w: number;
+          h: number;
+          points?: Array<{ x: number; y: number }>;
+        }>;
+      };
+    }>;
+  } | null = null;
   let resetCalled = false;
   await page.route('**/api/admin/build-graph-layouts/default', async (route) => {
     const method = route.request().method();
@@ -960,6 +981,95 @@ test('admin can drag self quote slot cards and save the fixed board layout', asy
             COOLER: { x: 9, y: 30 },
             STORAGE: { x: 74, y: 25 },
             PRICE: { x: 50, y: 50 }
+          },
+          anchors: {
+            GPU: { card: { x: 35, y: 91 }, part: { x: 41, y: 57 } }
+          },
+          mounts: {
+            GPU: {
+              part: { x: 31.5, y: 49.25, w: 24.75 },
+              zone: {
+                x: 28,
+                y: 47.5,
+                w: 28,
+                h: 13.5,
+                points: [
+                  { x: 28, y: 47.5 },
+                  { x: 56, y: 47.5 },
+                  { x: 56, y: 61 },
+                  { x: 28, y: 61 }
+                ]
+              }
+            },
+            RAM: {
+              part: { x: 52, y: 30, w: 15 },
+              zone: {
+                x: 52,
+                y: 29.5,
+                w: 11.5,
+                h: 19.5,
+                points: [
+                  { x: 52, y: 29.5 },
+                  { x: 63.5, y: 29.5 },
+                  { x: 63.5, y: 49 },
+                  { x: 52, y: 49 }
+                ],
+                slots: [
+                  {
+                    slotIndex: 1,
+                    x: 52,
+                    y: 31,
+                    w: 2.5,
+                    h: 18,
+                    points: [
+                      { x: 52, y: 31 },
+                      { x: 54, y: 31.5 },
+                      { x: 54.5, y: 49 },
+                      { x: 52.5, y: 48.5 }
+                    ]
+                  },
+                  {
+                    slotIndex: 2,
+                    x: 55,
+                    y: 30.5,
+                    w: 2.5,
+                    h: 18,
+                    points: [
+                      { x: 55, y: 30.5 },
+                      { x: 57, y: 31 },
+                      { x: 57.5, y: 48.5 },
+                      { x: 55.5, y: 48 }
+                    ]
+                  },
+                  {
+                    slotIndex: 3,
+                    x: 58,
+                    y: 30,
+                    w: 2.5,
+                    h: 18,
+                    points: [
+                      { x: 58, y: 30 },
+                      { x: 60, y: 30.5 },
+                      { x: 60.5, y: 48 },
+                      { x: 58.5, y: 47.5 }
+                    ]
+                  },
+                  {
+                    slotIndex: 4,
+                    x: 61,
+                    y: 29.5,
+                    w: 2.5,
+                    h: 18,
+                    points: [
+                      { x: 61, y: 29.5 },
+                      { x: 63, y: 30 },
+                      { x: 63.5, y: 47.5 },
+                      { x: 61.5, y: 47 }
+                    ]
+                  }
+                ]
+              }
+            }
           }
         })
       });
@@ -973,7 +1083,9 @@ test('admin can drag self quote slot cards and save the fixed board layout', asy
         body: JSON.stringify({
           layoutKey: 'DEFAULT',
           source: 'SAVED',
-          positions: savedPayload?.positions ?? {}
+          positions: savedPayload?.positions ?? {},
+          anchors: savedPayload?.anchors ?? {},
+          mounts: savedPayload?.mounts ?? {}
         })
       });
       return;
@@ -1004,6 +1116,26 @@ test('admin can drag self quote slot cards and save the fixed board layout', asy
   await expect(page.getByTestId('admin-slot-layout-board')).toBeVisible();
   await expect(page.getByTestId('admin-slot-layout-card-GPU')).toContainText('GPU');
   await expect(page.getByText('x 41 · y 53')).toBeVisible();
+  await expect(page.getByRole('heading', { name: '3D 장착 공간 배치' })).toBeVisible();
+  await expect(page.getByTestId('admin-gpu-mount-board')).toBeVisible();
+  await expect(page.getByTestId('admin-gpu-mount-part')).toBeVisible();
+  await expect(page.getByTestId('admin-gpu-mount-zone')).toBeVisible();
+  await expect(page.getByTestId('admin-gpu-mount-zone-polygon')).toHaveAttribute('points', '28,47.5 56,47.5 56,61 28,61');
+  await expect(page.getByTestId('admin-gpu-mount-zone-point-0')).toBeVisible();
+  await expect(page.getByTestId('admin-gpu-mount-zone-point-1')).toBeVisible();
+  await expect(page.getByTestId('admin-gpu-mount-zone-point-2')).toBeVisible();
+  await expect(page.getByTestId('admin-gpu-mount-zone-point-3')).toBeVisible();
+  await expect(page.getByTestId('admin-gpu-mount-readout')).toContainText('부품 x 31.5 · y 49.25 · w 24.75');
+  await expect(page.getByTestId('admin-gpu-mount-readout')).toContainText('공간 x 28 · y 47.5 · w 28 · h 13.5');
+  await expect(page.getByTestId('admin-gpu-mount-readout')).toContainText('점 2 x 56 · y 47.5');
+  await expect(page.getByTestId('admin-ram-mount-board')).toBeVisible();
+  await expect(page.getByTestId('admin-ram-mount-part')).toBeVisible();
+  await expect(page.getByTestId('admin-ram-mount-slot-1')).toBeVisible();
+  await expect(page.getByTestId('admin-ram-mount-slot-1-polygon')).toHaveAttribute('points', '52,31 54,31.5 54.5,49 52.5,48.5');
+  await expect(page.getByTestId('admin-ram-mount-slot-4-polygon')).toHaveAttribute('points', '61,29.5 63,30 63.5,47.5 61.5,47');
+  await expect(page.getByTestId('admin-ram-mount-slot-1-point-0')).toBeVisible();
+  await expect(page.getByTestId('admin-ram-mount-readout')).toContainText('부품 x 52 · y 30 · w 15');
+  await expect(page.getByTestId('admin-ram-mount-readout')).toContainText('슬롯 4 x 61 · y 29.5 · w 2.5 · h 18');
 
   const gpuSlot = page.getByTestId('admin-slot-layout-card-GPU');
   await expect(gpuSlot).toBeVisible();
@@ -1021,7 +1153,59 @@ test('admin can drag self quote slot cards and save the fixed board layout', asy
   await expect.poll(() => savedPayload?.positions?.GPU?.x ?? 999).toBeLessThanOrEqual(60);
   await expect.poll(() => savedPayload?.positions?.GPU?.y ?? 0).toBeGreaterThan(53);
   await expect.poll(() => savedPayload?.positions?.PRICE).toBeUndefined();
+  await expect.poll(() => savedPayload?.mounts?.GPU?.part?.x ?? 0).toBe(31.5);
   await expect(page.getByText('저장 완료')).toBeVisible();
+
+  const gpuMountPart = page.getByTestId('admin-gpu-mount-part');
+  await gpuMountPart.scrollIntoViewIfNeeded();
+  const mountBefore = await gpuMountPart.boundingBox();
+  expect(mountBefore).not.toBeNull();
+  await page.mouse.move((mountBefore?.x ?? 0) + 20, (mountBefore?.y ?? 0) + 20);
+  await page.mouse.down();
+  await page.mouse.move((mountBefore?.x ?? 0) + 120, (mountBefore?.y ?? 0) + 60, { steps: 8 });
+  await page.mouse.up();
+
+  const zoneBody = page.getByTestId('admin-gpu-mount-zone');
+  await zoneBody.scrollIntoViewIfNeeded();
+  const zoneBefore = await zoneBody.boundingBox();
+  expect(zoneBefore).not.toBeNull();
+  await page.mouse.move((zoneBefore?.x ?? 0) + 30, (zoneBefore?.y ?? 0) + 20);
+  await page.mouse.down();
+  await page.mouse.move((zoneBefore?.x ?? 0) + 60, (zoneBefore?.y ?? 0) + 35, { steps: 6 });
+  await page.mouse.up();
+
+  const pointHandle = page.getByTestId('admin-gpu-mount-zone-point-1');
+  await pointHandle.scrollIntoViewIfNeeded();
+  const pointBefore = await pointHandle.boundingBox();
+  expect(pointBefore).not.toBeNull();
+  await page.mouse.move((pointBefore?.x ?? 0) + 4, (pointBefore?.y ?? 0) + 4);
+  await page.mouse.down();
+  await page.mouse.move((pointBefore?.x ?? 0) + 44, (pointBefore?.y ?? 0) - 20, { steps: 6 });
+  await page.mouse.up();
+
+  await page.getByRole('button', { name: '저장하기' }).click();
+  await expect.poll(() => savedPayload?.mounts?.GPU?.part?.x ?? 0).toBeGreaterThan(31.5);
+  await expect.poll(() => savedPayload?.mounts?.GPU?.part?.y ?? 0).toBeGreaterThan(49.25);
+  await expect.poll(() => savedPayload?.mounts?.GPU?.zone?.points?.[0]?.x ?? 0).toBeGreaterThan(28);
+  await expect.poll(() => savedPayload?.mounts?.GPU?.zone?.points?.[0]?.y ?? 0).toBeGreaterThan(47.5);
+  await expect.poll(() => savedPayload?.mounts?.GPU?.zone?.points?.[1]?.x ?? 0).toBeGreaterThan(56);
+  await expect.poll(() => savedPayload?.mounts?.GPU?.zone?.points?.[1]?.y ?? 999).toBeLessThan(47.5);
+  await expect.poll(() => savedPayload?.mounts?.GPU?.zone?.w ?? 0).toBeGreaterThan(28);
+
+  const ramSlotHandle = page.getByTestId('admin-ram-mount-slot-2-point-1');
+  await ramSlotHandle.scrollIntoViewIfNeeded();
+  const ramHandleBefore = await ramSlotHandle.boundingBox();
+  expect(ramHandleBefore).not.toBeNull();
+  await page.mouse.move((ramHandleBefore?.x ?? 0) + 4, (ramHandleBefore?.y ?? 0) + 4);
+  await page.mouse.down();
+  await page.mouse.move((ramHandleBefore?.x ?? 0) + 34, (ramHandleBefore?.y ?? 0) - 14, { steps: 6 });
+  await page.mouse.up();
+
+  await page.getByRole('button', { name: '저장하기' }).click();
+  await expect.poll(() => savedPayload?.mounts?.RAM?.zone?.slots?.length ?? 0).toBe(4);
+  await expect.poll(() => savedPayload?.mounts?.RAM?.zone?.slots?.[1]?.slotIndex ?? 0).toBe(2);
+  await expect.poll(() => savedPayload?.mounts?.RAM?.zone?.slots?.[1]?.points?.[1]?.x ?? 0).toBeGreaterThan(57);
+  await expect.poll(() => savedPayload?.mounts?.RAM?.zone?.slots?.[1]?.points?.[1]?.y ?? 999).toBeLessThan(31);
 
   await page.getByRole('button', { name: '기본값으로 초기화' }).click();
   await expect.poll(() => resetCalled).toBe(true);

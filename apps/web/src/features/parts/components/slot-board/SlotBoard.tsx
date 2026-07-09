@@ -9,12 +9,16 @@ import {
   SLOT_BOARD_ISO_SCENE,
   SLOT_BOARD_ISO_SCENE_HIGHLIGHT,
   SLOT_BOARD_ART_VIEWBOX,
+  SLOT_BOARD_MOUNT_CATEGORIES,
   SLOT_CONFIGS,
-  SLOT_ISO_ART,
   isMultiItemCategory,
+  mergeSlotBoardMounts,
   slotConfigFor,
+  slotIsoArtFor,
   slotIsoCalloutLayout,
+  slotMountZoneFor,
   slotOrderNumber,
+  type SlotBoardMounts,
   type SlotConfig,
   type SlotEdgeConfig
 } from './slotBoardConfig';
@@ -44,6 +48,7 @@ type SlotBoardProps = {
   isRemovePending: boolean;
   graph?: BuildGraphResolveResponse;
   connectorAnchors?: ConnectorAnchors;
+  mounts?: SlotBoardMounts;
 };
 
 export function SlotBoard({
@@ -57,9 +62,11 @@ export function SlotBoard({
   onRemoveItem,
   isRemovePending,
   graph,
-  connectorAnchors
+  connectorAnchors,
+  mounts
 }: SlotBoardProps) {
   const statusByCategory = partStatusByCategory(graph);
+  const resolvedMounts = mergeSlotBoardMounts(mounts);
   const [overlaysVisible, setOverlaysVisible] = useState(readSlotBoardOverlaysVisible);
   // 카테고리별 장착 플래시를 보드 수준에서 계산해 카드(꽂힘 모션)와 관계선(draw-in·포트 점등)이 함께 반응한다.
   const flashingCategories = useAttachFlashByCategory(items);
@@ -124,6 +131,7 @@ export function SlotBoard({
           flashingCategories={flashingCategories}
           overlaysVisible={overlaysVisible}
           connectorAnchors={connectorAnchors}
+          mounts={resolvedMounts}
         />
       ) : (
         <MotherboardSlotBoardBody
@@ -287,7 +295,8 @@ function IsometricSlotBoardBody({
   statusByCategory,
   flashingCategories,
   overlaysVisible,
-  connectorAnchors
+  connectorAnchors,
+  mounts
 }: {
   items: QuoteDraftItem[];
   selectedCategory: PartCategory | null;
@@ -301,6 +310,7 @@ function IsometricSlotBoardBody({
   flashingCategories: Set<PartCategory>;
   overlaysVisible: boolean;
   connectorAnchors?: ConnectorAnchors;
+  mounts: SlotBoardMounts;
 }) {
   const problemDetailsByCategory = slotProblemDetailsByCategory(graph);
   const [activeProblemCategory, setActiveProblemCategory] = useState<PartCategory | null>(null);
@@ -373,14 +383,22 @@ function IsometricSlotBoardBody({
         hoveredCategory={hoveredCategory}
         selectedCategory={selectedCategory}
         focusCategory={focusCategory}
+        mounts={mounts}
         onHoverChange={setHoveredCategory}
         onSlotSelect={onSlotSelect}
         onProblemOpen={openProblemDetail}
+      />
+      <IsoMountZones
+        items={items}
+        selectedCategory={selectedCategory}
+        hoveredCategory={hoveredCategory}
+        mounts={mounts}
       />
       <IsoCardConnector
         selectedCategory={selectedCategory}
         status={selectedCategory ? statusByCategory.get(selectedCategory) ?? 'PENDING' : 'PENDING'}
         anchors={connectorAnchors}
+        mounts={mounts}
       />
       {SLOT_CONFIGS.map((slot) => (
         <IsometricSlotCard
@@ -405,6 +423,7 @@ function IsometricSlotBoardBody({
       {activeProblem ? (
         <SlotProblemPopover
           detail={activeProblem}
+          mounts={mounts}
           onClose={() => setActiveProblemCategory(null)}
           onShowCandidates={() => showReplacementCandidates(activeProblem.category)}
         />
@@ -645,6 +664,7 @@ function IsoPartLayer({
   hoveredCategory,
   selectedCategory,
   focusCategory,
+  mounts,
   onHoverChange,
   onSlotSelect,
   onProblemOpen
@@ -656,6 +676,7 @@ function IsoPartLayer({
   hoveredCategory: PartCategory | null;
   selectedCategory: PartCategory | null;
   focusCategory: PartCategory | null;
+  mounts: SlotBoardMounts;
   onHoverChange: (category: PartCategory | null) => void;
   onSlotSelect: (category: PartCategory) => void;
   onProblemOpen: (category: PartCategory) => void;
@@ -678,6 +699,7 @@ function IsoPartLayer({
             isDimmed={isMotherboardFocused || (partFocusCategory ? !isSpotlighted : false)}
             isSpotlighted={isSpotlighted}
             isSelected={isSelected}
+            mounts={mounts}
             problemDetail={problemDetailsByCategory.get(slot.category)}
             onHoverChange={onHoverChange}
             onSelect={() => onSlotSelect(slot.category)}
@@ -698,6 +720,7 @@ function IsoPart({
   isDimmed,
   isSpotlighted,
   isSelected,
+  mounts,
   problemDetail,
   onHoverChange,
   onSelect,
@@ -711,12 +734,13 @@ function IsoPart({
   isDimmed: boolean;
   isSpotlighted: boolean;
   isSelected: boolean;
+  mounts: SlotBoardMounts;
   problemDetail?: SlotProblemDetail;
   onHoverChange: (category: PartCategory | null) => void;
   onSelect: () => void;
   onProblemOpen: (category: PartCategory) => void;
 }) {
-  const iso = SLOT_ISO_ART[slot.category];
+  const iso = slotIsoArtFor(slot.category, mounts);
   if (!iso || items.length === 0) {
     return null;
   }
@@ -767,6 +791,69 @@ function IsoPart({
   );
 }
 
+function IsoMountZones({
+  items,
+  selectedCategory,
+  hoveredCategory,
+  mounts
+}: {
+  items: QuoteDraftItem[];
+  selectedCategory: PartCategory | null;
+  hoveredCategory: PartCategory | null;
+  mounts: SlotBoardMounts;
+}) {
+  const zones = SLOT_BOARD_MOUNT_CATEGORIES
+    .map((category) => {
+      const zone = slotMountZoneFor(category, mounts);
+      const hasItem = items.some((item) => item.category === category);
+      const visible = zone && (!hasItem || selectedCategory === category || hoveredCategory === category);
+      return visible ? { category, zone } : null;
+    })
+    .filter((entry): entry is { category: PartCategory; zone: NonNullable<ReturnType<typeof slotMountZoneFor>> } => Boolean(entry));
+  if (zones.length === 0) {
+    return null;
+  }
+  return (
+    <>
+      {zones.map(({ category, zone }) => (
+        <svg
+          key={category}
+          data-testid={`iso-mount-zone-${category}`}
+          aria-hidden="true"
+          viewBox="0 0 100 100"
+          preserveAspectRatio="none"
+          className="pointer-events-none absolute inset-0 z-[4] hidden h-full w-full lg:block"
+        >
+          {zone.slots?.length ? zone.slots.map((slot) => (
+            <polygon
+              key={slot.slotIndex}
+              data-testid={`iso-mount-zone-${category}-slot-${slot.slotIndex}-polygon`}
+              points={slot.points.map((point) => `${formatPointNumber(point.x)},${formatPointNumber(point.y)}`).join(' ')}
+              className="fill-sky-300/10 stroke-sky-300"
+              strokeWidth="0.45"
+              strokeDasharray="1.4 1.1"
+              vectorEffect="non-scaling-stroke"
+            />
+          )) : (
+            <polygon
+              data-testid={`iso-mount-zone-${category}-polygon`}
+              points={(zone.points ?? []).map((point) => `${formatPointNumber(point.x)},${formatPointNumber(point.y)}`).join(' ')}
+              className="fill-sky-300/10 stroke-sky-300"
+              strokeWidth="0.45"
+              strokeDasharray="1.4 1.1"
+              vectorEffect="non-scaling-stroke"
+            />
+          )}
+        </svg>
+      ))}
+    </>
+  );
+}
+
+function formatPointNumber(value: number) {
+  return Number.isInteger(value) ? String(value) : value.toFixed(2).replace(/0+$/, '').replace(/\.$/, '');
+}
+
 type SlotProblemStatus = 'WARN' | 'FAIL';
 
 type SlotProblemDetail = {
@@ -791,14 +878,16 @@ function isoProblemMarkerPlacement(category: PartCategory) {
 
 function SlotProblemPopover({
   detail,
+  mounts,
   onClose,
   onShowCandidates
 }: {
   detail: SlotProblemDetail;
+  mounts: SlotBoardMounts;
   onClose: () => void;
   onShowCandidates: () => void;
 }) {
-  const placement = slotProblemPopoverPlacement(detail.category);
+  const placement = slotProblemPopoverPlacement(detail.category, mounts);
   const vars: CSSProperties = {
     ['--problem-x' as string]: `${placement.left}%`,
     ['--problem-y' as string]: `${placement.top}%`,
@@ -853,8 +942,8 @@ function SlotProblemPopover({
   );
 }
 
-function slotProblemPopoverPlacement(category: PartCategory) {
-  const iso = SLOT_ISO_ART[category];
+function slotProblemPopoverPlacement(category: PartCategory, mounts?: SlotBoardMounts) {
+  const iso = slotIsoArtFor(category, mounts);
   if (!iso) {
     return { name: 'default', left: 4, top: 4, width: '300px' };
   }
@@ -1279,16 +1368,18 @@ function isFiniteConnectorPoint(point: ConnectorAnchorPoint | undefined): point 
 function IsoCardConnector({
   selectedCategory,
   status,
-  anchors
+  anchors,
+  mounts
 }: {
   selectedCategory: PartCategory | null;
   status: SlotEdgeStatus;
   anchors?: ConnectorAnchors;
+  mounts?: SlotBoardMounts;
 }) {
   if (!selectedCategory) {
     return null;
   }
-  const iso = SLOT_ISO_ART[selectedCategory];
+  const iso = slotIsoArtFor(selectedCategory, mounts);
   const cardLayout = SLOT_BOARD_ISO_CALLOUT_LAYOUTS[selectedCategory];
   if (!iso || !cardLayout) {
     return null;

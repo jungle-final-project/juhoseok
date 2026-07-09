@@ -113,11 +113,35 @@ export type BuildGraphAnchor = {
   part: BuildGraphAnchorPoint;
 };
 
+export type BuildGraphMount = {
+  part: {
+    x: number;
+    y: number;
+    w: number;
+  };
+  zone: {
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+    points?: Array<{ x: number; y: number }>;
+    slots?: Array<{
+      slotIndex: number;
+      x: number;
+      y: number;
+      w: number;
+      h: number;
+      points: Array<{ x: number; y: number }>;
+    }>;
+  };
+};
+
 export type BuildGraphLayoutDefault = {
   layoutKey: string;
   source?: string;
   positions: Record<string, BuildGraphAnchorPoint>;
   anchors?: Record<string, BuildGraphAnchor>;
+  mounts?: Record<string, BuildGraphMount>;
   updatedAt?: string | null;
 };
 

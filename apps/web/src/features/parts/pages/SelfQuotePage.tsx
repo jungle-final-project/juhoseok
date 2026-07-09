@@ -417,6 +417,7 @@ function SelfQuoteSlotBoardPage() {
             isRemovePending={deleteMutation.isPending}
             graph={graphQuery.data}
             connectorAnchors={anchorQuery.data?.anchors}
+            mounts={anchorQuery.data?.mounts}
           />
           {selectedSlot ? (
             <SlotCandidatePanel
