@@ -1125,11 +1125,19 @@ test('admin can drag self quote slot cards and save the fixed board layout', asy
   await expect(page.getByTestId('admin-gpu-mount-zone-point-1')).toBeVisible();
   await expect(page.getByTestId('admin-gpu-mount-zone-point-2')).toBeVisible();
   await expect(page.getByTestId('admin-gpu-mount-zone-point-3')).toBeVisible();
+  await expect(page.getByTestId('admin-gpu-mount-part-resize-nw')).toBeVisible();
+  await expect(page.getByTestId('admin-gpu-mount-part-resize-ne')).toBeVisible();
+  await expect(page.getByTestId('admin-gpu-mount-part-resize-se')).toBeVisible();
+  await expect(page.getByTestId('admin-gpu-mount-part-resize-sw')).toBeVisible();
   await expect(page.getByTestId('admin-gpu-mount-readout')).toContainText('부품 x 31.5 · y 49.25 · w 24.75');
   await expect(page.getByTestId('admin-gpu-mount-readout')).toContainText('공간 x 28 · y 47.5 · w 28 · h 13.5');
   await expect(page.getByTestId('admin-gpu-mount-readout')).toContainText('점 2 x 56 · y 47.5');
   await expect(page.getByTestId('admin-ram-mount-board')).toBeVisible();
   await expect(page.getByTestId('admin-ram-mount-part')).toBeVisible();
+  await expect(page.getByTestId('admin-ram-mount-part-resize-nw')).toBeVisible();
+  await expect(page.getByTestId('admin-ram-mount-part-resize-ne')).toBeVisible();
+  await expect(page.getByTestId('admin-ram-mount-part-resize-se')).toBeVisible();
+  await expect(page.getByTestId('admin-ram-mount-part-resize-sw')).toBeVisible();
   await expect(page.getByTestId('admin-ram-mount-slot-1')).toBeVisible();
   await expect(page.getByTestId('admin-ram-mount-slot-1-polygon')).toHaveAttribute('points', '52,31 54,31.5 54.5,49 52.5,48.5');
   await expect(page.getByTestId('admin-ram-mount-slot-4-polygon')).toHaveAttribute('points', '61,29.5 63,30 63.5,47.5 61.5,47');
@@ -1165,6 +1173,18 @@ test('admin can drag self quote slot cards and save the fixed board layout', asy
   await page.mouse.move((mountBefore?.x ?? 0) + 120, (mountBefore?.y ?? 0) + 60, { steps: 8 });
   await page.mouse.up();
 
+  const gpuZonePointsBeforeResize = await page.getByTestId('admin-gpu-mount-zone-polygon').getAttribute('points');
+  const gpuResizeHandle = page.getByTestId('admin-gpu-mount-part-resize-se');
+  const gpuResizeBefore = await gpuResizeHandle.boundingBox();
+  expect(gpuResizeBefore).not.toBeNull();
+  await page.mouse.move((gpuResizeBefore?.x ?? 0) + 4, (gpuResizeBefore?.y ?? 0) + 4);
+  await page.mouse.down();
+  await page.mouse.move((gpuResizeBefore?.x ?? 0) + 64, (gpuResizeBefore?.y ?? 0) + 28, { steps: 6 });
+  await page.mouse.up();
+  await page.getByRole('button', { name: '저장하기' }).click();
+  await expect.poll(() => savedPayload?.mounts?.GPU?.part?.w ?? 0).toBeGreaterThan(24.75);
+  await expect(page.getByTestId('admin-gpu-mount-zone-polygon')).toHaveAttribute('points', gpuZonePointsBeforeResize ?? '');
+
   const zoneBody = page.getByTestId('admin-gpu-mount-zone');
   await zoneBody.scrollIntoViewIfNeeded();
   const zoneBefore = await zoneBody.boundingBox();
@@ -1186,11 +1206,25 @@ test('admin can drag self quote slot cards and save the fixed board layout', asy
   await page.getByRole('button', { name: '저장하기' }).click();
   await expect.poll(() => savedPayload?.mounts?.GPU?.part?.x ?? 0).toBeGreaterThan(31.5);
   await expect.poll(() => savedPayload?.mounts?.GPU?.part?.y ?? 0).toBeGreaterThan(49.25);
+  await expect.poll(() => savedPayload?.mounts?.GPU?.part?.w ?? 0).toBeGreaterThan(24.75);
   await expect.poll(() => savedPayload?.mounts?.GPU?.zone?.points?.[0]?.x ?? 0).toBeGreaterThan(28);
   await expect.poll(() => savedPayload?.mounts?.GPU?.zone?.points?.[0]?.y ?? 0).toBeGreaterThan(47.5);
   await expect.poll(() => savedPayload?.mounts?.GPU?.zone?.points?.[1]?.x ?? 0).toBeGreaterThan(56);
   await expect.poll(() => savedPayload?.mounts?.GPU?.zone?.points?.[1]?.y ?? 999).toBeLessThan(47.5);
   await expect.poll(() => savedPayload?.mounts?.GPU?.zone?.w ?? 0).toBeGreaterThan(28);
+
+  const ramSlotTwoPointsBeforeResize = await page.getByTestId('admin-ram-mount-slot-2-polygon').getAttribute('points');
+  const ramResizeHandle = page.getByTestId('admin-ram-mount-part-resize-se');
+  await ramResizeHandle.scrollIntoViewIfNeeded();
+  const ramResizeBefore = await ramResizeHandle.boundingBox();
+  expect(ramResizeBefore).not.toBeNull();
+  await page.mouse.move((ramResizeBefore?.x ?? 0) + 4, (ramResizeBefore?.y ?? 0) + 4);
+  await page.mouse.down();
+  await page.mouse.move((ramResizeBefore?.x ?? 0) + 44, (ramResizeBefore?.y ?? 0) + 18, { steps: 6 });
+  await page.mouse.up();
+  await page.getByRole('button', { name: '저장하기' }).click();
+  await expect.poll(() => savedPayload?.mounts?.RAM?.part?.w ?? 0).toBeGreaterThan(15);
+  await expect(page.getByTestId('admin-ram-mount-slot-2-polygon')).toHaveAttribute('points', ramSlotTwoPointsBeforeResize ?? '');
 
   const ramSlotHandle = page.getByTestId('admin-ram-mount-slot-2-point-1');
   await ramSlotHandle.scrollIntoViewIfNeeded();

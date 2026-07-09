@@ -47,6 +47,10 @@ type DragState = {
 type AnchorPoint = { x: number; y: number };
 type AnchorPair = { card: AnchorPoint; part: AnchorPoint };
 type AnchorKind = 'card' | 'part';
+type MountResizeCorner = 'nw' | 'ne' | 'se' | 'sw';
+
+const MOUNT_PART_ASPECT_RATIO = 0.45;
+const MOUNT_RESIZE_CORNERS: MountResizeCorner[] = ['nw', 'ne', 'se', 'sw'];
 
 type AnchorDragState = {
   category: PartCategory;
@@ -60,6 +64,13 @@ type MountDragState =
       kind: 'part';
       pointerOffsetX: number;
       pointerOffsetY: number;
+    }
+  | {
+      kind: 'part-resize';
+      corner: MountResizeCorner;
+      pointerOffsetX: number;
+      pointerOffsetY: number;
+      startPart: SlotBoardMountPart;
     }
   | {
       kind: 'zone';
@@ -281,6 +292,15 @@ export function AdminBuildGraphLayoutsPage() {
         updateGpuMount({ part: clampSlotBoardMountPart(nextPart) });
         return;
       }
+      if (drag.kind === 'part-resize') {
+        updateGpuMount({
+          part: resizeMountPartFromCorner(drag.startPart, drag.corner, {
+            x: ((event.clientX - rect.left - drag.pointerOffsetX) / rect.width) * 100,
+            y: ((event.clientY - rect.top - drag.pointerOffsetY) / rect.height) * 100
+          })
+        });
+        return;
+      }
       if (drag.kind === 'zone') {
         const nextX = ((event.clientX - rect.left - drag.pointerOffsetX) / rect.width) * 100;
         const nextY = ((event.clientY - rect.top - drag.pointerOffsetY) / rect.height) * 100;
@@ -392,7 +412,12 @@ export function AdminBuildGraphLayoutsPage() {
     setDraggingAnchor({ category, kind });
   };
 
-  const startMountDrag = (event: ReactPointerEvent<HTMLButtonElement>, kind: MountDragState['kind'], pointIndex?: number) => {
+  const startMountDrag = (
+    event: ReactPointerEvent<HTMLButtonElement>,
+    kind: MountDragState['kind'],
+    pointIndex?: number,
+    corner?: MountResizeCorner
+  ) => {
     if (event.button !== 0) {
       return;
     }
@@ -409,6 +434,15 @@ export function AdminBuildGraphLayoutsPage() {
         kind,
         pointerOffsetX: event.clientX - rect.left - (gpuMount.part.x / 100) * rect.width,
         pointerOffsetY: event.clientY - rect.top - (gpuMount.part.y / 100) * rect.height
+      };
+    } else if (kind === 'part-resize' && corner) {
+      const point = mountPartCornerPoint(gpuMount.part, corner);
+      mountDragRef.current = {
+        kind,
+        corner,
+        startPart: gpuMount.part,
+        pointerOffsetX: event.clientX - rect.left - (point.x / 100) * rect.width,
+        pointerOffsetY: event.clientY - rect.top - (point.y / 100) * rect.height
       };
     } else if (kind === 'zone') {
       mountDragRef.current = {
@@ -448,6 +482,15 @@ export function AdminBuildGraphLayoutsPage() {
           x: ((event.clientX - rect.left - drag.pointerOffsetX) / rect.width) * 100,
           y: ((event.clientY - rect.top - drag.pointerOffsetY) / rect.height) * 100,
           w: gpuMount.part.w
+        })
+      });
+      return;
+    }
+    if (drag.kind === 'part-resize') {
+      updateGpuMount({
+        part: resizeMountPartFromCorner(drag.startPart, drag.corner, {
+          x: ((event.clientX - rect.left - drag.pointerOffsetX) / rect.width) * 100,
+          y: ((event.clientY - rect.top - drag.pointerOffsetY) / rect.height) * 100
         })
       });
       return;
@@ -507,6 +550,16 @@ export function AdminBuildGraphLayoutsPage() {
         zone: updateMountZonePoint(gpuMount.zone, pointIndex, { x: point.x + delta.x, y: point.y + delta.y })
       });
     }
+  };
+
+  const handleMountResizeKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>, corner: MountResizeCorner) => {
+    const step = event.shiftKey ? 5 : 1;
+    const nextPart = resizeMountPartByKey(gpuMount.part, corner, event.key, step);
+    if (!nextPart) {
+      return;
+    }
+    event.preventDefault();
+    updateGpuMount({ part: nextPart });
   };
 
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>, category: PartCategory) => {
@@ -695,6 +748,14 @@ export function AdminBuildGraphLayoutsPage() {
                 <span className="absolute -top-6 left-0 whitespace-nowrap rounded bg-white px-2 py-1 text-[10px] font-black text-brand-blue shadow-sm">GPU 부품 위치</span>
                 <img src={SLOT_ISO_ART.GPU.src} alt="" aria-hidden="true" className="w-full select-none" draggable={false} />
               </button>
+              <MountPartResizeHandles
+                categoryLabel="GPU"
+                testIdPrefix="admin-gpu-mount-part"
+                part={gpuMount.part}
+                isDragging={draggingMount === 'part-resize'}
+                onPointerDown={(event, corner) => startMountDrag(event, 'part-resize', undefined, corner)}
+                onKeyDown={handleMountResizeKeyDown}
+              />
             </div>
             <div className="rounded border border-slate-200 bg-white p-4">
               <h3 className="text-xs font-black text-brand-navy">GPU mount 좌표</h3>
@@ -819,6 +880,13 @@ type RamMountDragState =
       pointerOffsetY: number;
     }
   | {
+      kind: 'part-resize';
+      corner: MountResizeCorner;
+      pointerOffsetX: number;
+      pointerOffsetY: number;
+      startPart: SlotBoardMountPart;
+    }
+  | {
       kind: 'slot';
       slotIndex: number;
       pointerOffsetX: number;
@@ -835,6 +903,7 @@ type RamMountDragState =
 
 type RamMountDragSeed =
   | { kind: 'part' }
+  | { kind: 'part-resize'; corner: MountResizeCorner }
   | { kind: 'slot'; slotIndex: number; startSlot: SlotBoardMountSlot }
   | { kind: 'slot-point'; slotIndex: number; pointIndex: number };
 
@@ -882,6 +951,17 @@ function RamMountEditorSection({
       setDragging('part');
       return;
     }
+    if (drag.kind === 'part-resize') {
+      const point = mountPartCornerPoint(mount.part, drag.corner);
+      dragRef.current = {
+        ...drag,
+        startPart: mount.part,
+        pointerOffsetX: event.clientX - rect.left - (point.x / 100) * rect.width,
+        pointerOffsetY: event.clientY - rect.top - (point.y / 100) * rect.height
+      };
+      setDragging(`part-resize-${drag.corner}`);
+      return;
+    }
     if (drag.kind === 'slot') {
       dragRef.current = {
         ...drag,
@@ -918,6 +998,10 @@ function RamMountEditorSection({
     const nextY = ((event.clientY - rect.top - drag.pointerOffsetY) / rect.height) * 100;
     if (drag.kind === 'part') {
       updatePart({ ...mount.part, x: nextX, y: nextY });
+      return;
+    }
+    if (drag.kind === 'part-resize') {
+      updatePart(resizeMountPartFromCorner(drag.startPart, drag.corner, { x: nextX, y: nextY }));
       return;
     }
     if (drag.kind === 'slot') {
@@ -966,6 +1050,16 @@ function RamMountEditorSection({
       return;
     }
     updateZone(updateMountSlotPoint(mount.zone, slot.slotIndex, pointIndex, { x: point.x + delta.x, y: point.y + delta.y }));
+  };
+
+  const handleRamResizeKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>, corner: MountResizeCorner) => {
+    const step = event.shiftKey ? 5 : 1;
+    const nextPart = resizeMountPartByKey(mount.part, corner, event.key, step);
+    if (!nextPart) {
+      return;
+    }
+    event.preventDefault();
+    updatePart(nextPart);
   };
 
   return (
@@ -1041,6 +1135,14 @@ function RamMountEditorSection({
           <span className="absolute -top-6 left-0 whitespace-nowrap rounded bg-white px-2 py-1 text-[10px] font-black text-brand-blue shadow-sm">RAM 부품 위치</span>
           <img src={SLOT_ISO_ART.RAM.src} alt="" aria-hidden="true" className="w-full select-none" draggable={false} />
         </button>
+        <MountPartResizeHandles
+          categoryLabel="RAM"
+          testIdPrefix="admin-ram-mount-part"
+          part={mount.part}
+          isDragging={Boolean(dragging?.startsWith('part-resize'))}
+          onPointerDown={(event, corner) => startRamDrag(event, { kind: 'part-resize', corner })}
+          onKeyDown={handleRamResizeKeyDown}
+        />
       </div>
       <div className="rounded border border-slate-200 bg-white p-4">
         <h3 className="text-xs font-black text-brand-navy">RAM mount 좌표</h3>
@@ -1067,8 +1169,151 @@ function mountPartStyle(part: SlotBoardMountPart): CSSProperties {
     left: `${part.x}%`,
     top: `${part.y}%`,
     width: `${part.w}%`,
-    height: `${part.w * 0.45}%`
+    height: `${part.w * MOUNT_PART_ASPECT_RATIO}%`
   };
+}
+
+function MountPartResizeHandles({
+  categoryLabel,
+  testIdPrefix,
+  part,
+  isDragging,
+  onPointerDown,
+  onKeyDown
+}: {
+  categoryLabel: string;
+  testIdPrefix: string;
+  part: SlotBoardMountPart;
+  isDragging: boolean;
+  onPointerDown: (event: ReactPointerEvent<HTMLButtonElement>, corner: MountResizeCorner) => void;
+  onKeyDown: (event: ReactKeyboardEvent<HTMLButtonElement>, corner: MountResizeCorner) => void;
+}) {
+  return (
+    <>
+      {MOUNT_RESIZE_CORNERS.map((corner) => (
+        <button
+          key={corner}
+          type="button"
+          data-testid={`${testIdPrefix}-resize-${corner}`}
+          aria-label={`${categoryLabel} 부품 크기 조절 ${resizeCornerLabel(corner)}`}
+          title={`${categoryLabel} 부품 크기 조절 ${resizeCornerLabel(corner)}`}
+          onPointerDown={(event) => onPointerDown(event, corner)}
+          onKeyDown={(event) => onKeyDown(event, corner)}
+          style={mountPartResizeHandleStyle(part, corner)}
+          className={`absolute z-50 h-4 w-4 touch-none rounded-full border-2 border-white bg-brand-blue shadow-md transition hover:scale-110 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue focus-visible:ring-offset-2 ${
+            isDragging ? 'scale-110 ring-4 ring-blue-100' : ''
+          }`}
+        >
+          <span className="sr-only">{categoryLabel} 부품 {resizeCornerLabel(corner)} 크기 조절</span>
+        </button>
+      ))}
+    </>
+  );
+}
+
+function mountPartResizeHandleStyle(part: SlotBoardMountPart, corner: MountResizeCorner): CSSProperties {
+  const point = mountPartCornerPoint(part, corner);
+  return {
+    left: `${point.x}%`,
+    top: `${point.y}%`,
+    transform: 'translate(-50%, -50%)',
+    cursor: corner === 'nw' || corner === 'se' ? 'nwse-resize' : 'nesw-resize'
+  };
+}
+
+function mountPartCornerPoint(part: SlotBoardMountPart, corner: MountResizeCorner): SlotBoardMountPoint {
+  const isRight = corner.includes('e');
+  const isBottom = corner.includes('s');
+  return {
+    x: part.x + (isRight ? part.w : 0),
+    y: part.y + (isBottom ? part.w * MOUNT_PART_ASPECT_RATIO : 0)
+  };
+}
+
+function oppositeResizeCorner(corner: MountResizeCorner): MountResizeCorner {
+  return {
+    nw: 'se',
+    ne: 'sw',
+    se: 'nw',
+    sw: 'ne'
+  }[corner] as MountResizeCorner;
+}
+
+function resizeCornerSign(corner: MountResizeCorner) {
+  return {
+    x: corner.includes('e') ? 1 : -1,
+    y: corner.includes('s') ? 1 : -1
+  };
+}
+
+function resizeCornerLabel(corner: MountResizeCorner) {
+  return {
+    nw: '좌상단',
+    ne: '우상단',
+    se: '우하단',
+    sw: '좌하단'
+  }[corner];
+}
+
+function resizeMountPartFromCorner(
+  startPart: SlotBoardMountPart,
+  corner: MountResizeCorner,
+  activePoint: SlotBoardMountPoint
+): SlotBoardMountPart {
+  const anchor = mountPartCornerPoint(startPart, oppositeResizeCorner(corner));
+  const sign = resizeCornerSign(corner);
+  const widthFromX = (activePoint.x - anchor.x) * sign.x;
+  const widthFromY = ((activePoint.y - anchor.y) * sign.y) / MOUNT_PART_ASPECT_RATIO;
+  const nextWidth = Math.abs(widthFromX - startPart.w) >= Math.abs(widthFromY - startPart.w)
+    ? widthFromX
+    : widthFromY;
+  return resizeMountPartToWidth(startPart, corner, nextWidth);
+}
+
+function resizeMountPartByKey(
+  part: SlotBoardMountPart,
+  corner: MountResizeCorner,
+  key: string,
+  step: number
+): SlotBoardMountPart | null {
+  const direction = resizeWidthDirection(corner, key);
+  if (direction === 0) {
+    return null;
+  }
+  return resizeMountPartToWidth(part, corner, part.w + direction * step);
+}
+
+function resizeWidthDirection(corner: MountResizeCorner, key: string) {
+  const outwardKeys: Record<MountResizeCorner, string[]> = {
+    nw: ['ArrowLeft', 'ArrowUp'],
+    ne: ['ArrowRight', 'ArrowUp'],
+    se: ['ArrowRight', 'ArrowDown'],
+    sw: ['ArrowLeft', 'ArrowDown']
+  };
+  const inwardKeys: Record<MountResizeCorner, string[]> = {
+    nw: ['ArrowRight', 'ArrowDown'],
+    ne: ['ArrowLeft', 'ArrowDown'],
+    se: ['ArrowLeft', 'ArrowUp'],
+    sw: ['ArrowRight', 'ArrowUp']
+  };
+  if (outwardKeys[corner].includes(key)) {
+    return 1;
+  }
+  if (inwardKeys[corner].includes(key)) {
+    return -1;
+  }
+  return 0;
+}
+
+function resizeMountPartToWidth(part: SlotBoardMountPart, corner: MountResizeCorner, nextWidth: number): SlotBoardMountPart {
+  const anchor = mountPartCornerPoint(part, oppositeResizeCorner(corner));
+  const sign = resizeCornerSign(corner);
+  const width = Math.max(1, nextWidth);
+  return clampSlotBoardMountPart({
+    x: sign.x > 0 ? anchor.x : anchor.x - width,
+    y: sign.y > 0 ? anchor.y : anchor.y - width * MOUNT_PART_ASPECT_RATIO,
+    w: width
+  });
 }
 
 function mountZoneStyle(zone: SlotBoardMountZone): CSSProperties {
