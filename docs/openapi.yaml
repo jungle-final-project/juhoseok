@@ -795,6 +795,19 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/BuildGraphLayoutDto"
+  /api/build-graph-layouts/default:
+    get:
+      summary: 사용자 견적 관계도 기본 배치 조회
+      description: self-quote 3D 슬롯 보드가 사용할 category 기준 관계도 좌표, 커넥터 앵커, GPU/RAM 장착 위치를 조회한다. 저장값이 없으면 기본 좌표를 반환한다.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: 견적 관계도 배치
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BuildGraphLayoutDto"
   /api/build-graphs/resolve:
     post:
       summary: Build 관계 그래프 계산
@@ -4651,6 +4664,86 @@ components:
             GPU:
               x: 300
               y: 270
+        anchors:
+          type: object
+          additionalProperties:
+            $ref: "#/components/schemas/BuildGraphLayoutAnchorDto"
+        mounts:
+          type: object
+          additionalProperties:
+            $ref: "#/components/schemas/BuildGraphLayoutMountDto"
+          example:
+            GPU:
+              part:
+                x: 29.7
+                y: 48.9
+                w: 22.5
+              zone:
+                x: 28
+                y: 48
+                w: 26
+                h: 13
+                points:
+                  - { x: 28, y: 48 }
+                  - { x: 54, y: 46 }
+                  - { x: 56, y: 61 }
+                  - { x: 30, y: 63 }
+            RAM:
+              part:
+                x: 52.9
+                y: 29.8
+                w: 13.75
+              zone:
+                x: 52.2
+                y: 29.5
+                w: 10.8
+                h: 19.2
+                points:
+                  - { x: 52.2, y: 29.5 }
+                  - { x: 63, y: 29.5 }
+                  - { x: 63, y: 48.7 }
+                  - { x: 52.2, y: 48.7 }
+                slots:
+                  - slotIndex: 1
+                    x: 52.2
+                    y: 31
+                    w: 2.4
+                    h: 17.7
+                    points:
+                      - { x: 52.2, y: 31 }
+                      - { x: 54.2, y: 31.4 }
+                      - { x: 54.6, y: 48.7 }
+                      - { x: 52.6, y: 48.2 }
+                  - slotIndex: 2
+                    x: 55
+                    y: 30.5
+                    w: 2.4
+                    h: 17.7
+                    points:
+                      - { x: 55, y: 30.5 }
+                      - { x: 57, y: 30.9 }
+                      - { x: 57.4, y: 48.2 }
+                      - { x: 55.4, y: 47.7 }
+                  - slotIndex: 3
+                    x: 57.8
+                    y: 30
+                    w: 2.4
+                    h: 17.7
+                    points:
+                      - { x: 57.8, y: 30 }
+                      - { x: 59.8, y: 30.4 }
+                      - { x: 60.2, y: 47.7 }
+                      - { x: 58.2, y: 47.2 }
+                  - slotIndex: 4
+                    x: 60.6
+                    y: 29.5
+                    w: 2.4
+                    h: 17.7
+                    points:
+                      - { x: 60.6, y: 29.5 }
+                      - { x: 62.6, y: 29.9 }
+                      - { x: 63, y: 47.2 }
+                      - { x: 61, y: 46.7 }
     BuildGraphLayoutDto:
       type: object
       required: [layoutKey, source, positions]
@@ -4665,6 +4758,14 @@ components:
           type: object
           additionalProperties:
             $ref: "#/components/schemas/BuildGraphLayoutPositionDto"
+        anchors:
+          type: object
+          additionalProperties:
+            $ref: "#/components/schemas/BuildGraphLayoutAnchorDto"
+        mounts:
+          type: object
+          additionalProperties:
+            $ref: "#/components/schemas/BuildGraphLayoutMountDto"
         updatedAt:
           type: string
           nullable: true
@@ -4681,6 +4782,114 @@ components:
           type: integer
           minimum: 0
           maximum: 2400
+    BuildGraphLayoutAnchorDto:
+      type: object
+      required: [card, part]
+      properties:
+        card:
+          $ref: "#/components/schemas/BuildGraphLayoutPercentPointDto"
+        part:
+          $ref: "#/components/schemas/BuildGraphLayoutPercentPointDto"
+    BuildGraphLayoutMountDto:
+      type: object
+      required: [part, zone]
+      properties:
+        part:
+          $ref: "#/components/schemas/BuildGraphLayoutMountPartDto"
+        zone:
+          $ref: "#/components/schemas/BuildGraphLayoutMountZoneDto"
+    BuildGraphLayoutPercentPointDto:
+      type: object
+      required: [x, y]
+      properties:
+        x:
+          type: number
+          minimum: 0
+          maximum: 100
+        y:
+          type: number
+          minimum: 0
+          maximum: 100
+    BuildGraphLayoutMountPartDto:
+      type: object
+      required: [x, y, w]
+      properties:
+        x:
+          type: number
+          minimum: 0
+          maximum: 100
+        y:
+          type: number
+          minimum: 0
+          maximum: 100
+        w:
+          type: number
+          minimum: 0
+          maximum: 100
+    BuildGraphLayoutMountZoneDto:
+      type: object
+      required: [x, y, w, h]
+      description: "3D 장착 공간 안내선. GPU는 단일 points polygon을 사용하고, RAM은 slots 4개로 DIMM 슬롯별 polygon을 추가한다. points가 있으면 x/y/w/h는 points 또는 slots의 bounding box다."
+      properties:
+        x:
+          type: number
+          minimum: 0
+          maximum: 100
+        y:
+          type: number
+          minimum: 0
+          maximum: 100
+        w:
+          type: number
+          minimum: 0
+          maximum: 100
+        h:
+          type: number
+          minimum: 0
+          maximum: 100
+        points:
+          type: array
+          minItems: 4
+          maxItems: 4
+          items:
+            $ref: "#/components/schemas/BuildGraphLayoutPercentPointDto"
+        slots:
+          type: array
+          minItems: 4
+          maxItems: 4
+          description: "RAM 전용 DIMM 슬롯 polygon 배열. slotIndex 1~4를 모두 포함한다."
+          items:
+            $ref: "#/components/schemas/BuildGraphLayoutMountSlotDto"
+    BuildGraphLayoutMountSlotDto:
+      type: object
+      required: [slotIndex, x, y, w, h, points]
+      properties:
+        slotIndex:
+          type: integer
+          minimum: 1
+          maximum: 4
+        x:
+          type: number
+          minimum: 0
+          maximum: 100
+        y:
+          type: number
+          minimum: 0
+          maximum: 100
+        w:
+          type: number
+          minimum: 0
+          maximum: 100
+        h:
+          type: number
+          minimum: 0
+          maximum: 100
+        points:
+          type: array
+          minItems: 4
+          maxItems: 4
+          items:
+            $ref: "#/components/schemas/BuildGraphLayoutPercentPointDto"
     BuildGraphEdgeDto:
       type: object
       required: [id, source, target, type, status, label, summary]

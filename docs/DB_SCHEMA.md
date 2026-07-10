@@ -432,6 +432,8 @@ Owner: 1번, 관리자 shell 협업 5번
 | `public_id` | `UUID` | no | - | 외부 ID |
 | `layout_key` | `VARCHAR(50)` | no | - | 배치 키. v1은 `DEFAULT` 1개 |
 | `positions_json` | `JSONB` | no | - | `{ "CPU": { "x": 20, "y": 170 } }` 형태 category 좌표 |
+| `anchors_json` | `JSONB` | no | - | `{ "GPU": { "card": { "x": 24, "y": 84 }, "part": { "x": 40, "y": 55 } } }` 형태 3D 커넥터 앵커 좌표 |
+| `mounts_json` | `JSONB` | no | - | `{ "GPU": { "part": { "x": 29.7, "y": 48.9, "w": 22.5 }, "zone": { "x": 28, "y": 46, "w": 28, "h": 17, "points": [{ "x": 28, "y": 48 }, { "x": 54, "y": 46 }, { "x": 56, "y": 61 }, { "x": 30, "y": 63 }] } }, "RAM": { "part": { "x": 52.9, "y": 29.8, "w": 13.75 }, "zone": { "x": 52.2, "y": 29.5, "w": 10.8, "h": 19.2, "slots": [{ "slotIndex": 1, "points": [{ "x": 52.2, "y": 31 }, { "x": 54.2, "y": 31.4 }, { "x": 54.6, "y": 48.7 }, { "x": 52.6, "y": 48.2 }] }] } } }` 형태 3D 장착 위치 좌표 |
 | `created_by` | `BIGINT` | yes | `users.id` | 최초 저장 관리자 |
 | `updated_by` | `BIGINT` | yes | `users.id` | 마지막 수정 관리자 |
 | `created_at` | `TIMESTAMPTZ` | no | - | 생성 시각 |
@@ -447,6 +449,10 @@ MVP 기준 결정값:
 
 - 저장 기준은 node id가 아니라 `category` 키다. 예: `CPU`, `MOTHERBOARD`, `RAM`, `GPU`, `STORAGE`, `PSU`, `CASE`, `COOLER`, `PRICE`.
 - `positions_json`은 UI layout 설정을 저장하기 위한 가변 JSONB다. 이 값은 부품 관계나 FK를 숨기는 용도가 아니며, 관계도 렌더링 좌표만 가진다.
+- `anchors_json`은 3D 카드와 실제 부품 사이 connector의 끝점 좌표만 가진다. 좌표계는 3D scene 기준 0~100 percent다.
+- `mounts_json`은 3D 슬롯 보드의 실제 부품 이미지 위치와 장착 공간 안내선 좌표만 가진다. 현재 편집 지원 category는 `GPU`, `RAM`이며, 호환성 판정이나 부품 스펙의 출처로 쓰지 않는다.
+- `mounts_json.GPU.zone.points`는 3D scene 기준 0~100 percent 좌표 4개이며 순서는 top-left, top-right, bottom-right, bottom-left다. `points`가 없으면 `x/y/w/h` 사각형에서 자동 생성하고, `points`가 있으면 `x/y/w/h`는 points의 bounding box다.
+- `mounts_json.RAM.zone.slots`는 3D scene 기준 DIMM 시각 슬롯 4개다. 각 slot은 `slotIndex` 1~4와 4점 `points`를 가지며, RAM `zone.x/y/w/h`는 4개 슬롯 전체의 bounding box다. `slots`가 없으면 기존 `x/y/w/h` 또는 `points`를 4등분해 fallback slots를 만든다.
 - `PRICE`는 `parts.category` 값이 아니라 예산/총액 제약을 표시하는 관계도 전용 pseudo node category다. `parts.category`나 `build_items.category`에 `PRICE`를 저장하지 않는다.
 - 사용자/홈 관계도 API는 `build_graph_layouts.layout_key = 'DEFAULT'` 좌표를 `nodes[].position`으로 내려준다.
 - 저장된 좌표가 없는 category는 서버 기본 좌표로 보정한다.
