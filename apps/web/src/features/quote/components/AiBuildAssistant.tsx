@@ -194,7 +194,7 @@ export function AiBuildAssistant({ surface = 'home', variant = 'floating' }: AiB
       const detail = (event as CustomEvent<AiAssistantOpenDetail>).detail;
       const nextPlacement = detail?.placement ?? 'side';
       setPlacement(nextPlacement);
-      if (nextPlacement === 'center' && !isHome) {
+      if (nextPlacement === 'center') {
         resetCenteredConversation();
       }
       if ((isHome && !isHomeDesktop) || !isDesktopAssistant) {
@@ -203,7 +203,7 @@ export function AiBuildAssistant({ surface = 'home', variant = 'floating' }: AiB
       if (isHome && !isHomeDesktop) {
         rememberHomeTrigger();
       }
-      if (!isHomeDesktop || !isHome) {
+      if (nextPlacement === 'center' || !isHomeDesktop || !isHome) {
         setOpen(true);
       } else {
         window.requestAnimationFrame(() => homeInputRef.current?.focus());
@@ -707,7 +707,7 @@ export function AiBuildAssistant({ surface = 'home', variant = 'floating' }: AiB
     );
   }
 
-  const isCenteredAssistant = !isEmbedded && !isHome && placement === 'center';
+  const isCenteredAssistant = !isEmbedded && open && placement === 'center';
   if (isCenteredAssistant) {
     const centeredMessages = session.messages.filter((message) => message.id !== 'ai-intro');
     const hasMessages = centeredMessages.length > 0;

@@ -806,14 +806,38 @@ async function mockSelfQuoteApis(
   return { applyRequests };
 }
 
-test('opens the modern home without blocking choice dialogs', async ({ page }) => {
+test('shows the login choice prompt before dismissed and opens AI flow choices', async ({ page }) => {
   await openHomeAsUser(page, { dismissHomeChoice: false });
+
+  const firstChoiceDialog = page.getByTestId('home-login-choice-dialog');
+  await expect(firstChoiceDialog).toBeVisible();
+  await expect(firstChoiceDialog.getByTestId('home-login-choice-ai')).toBeVisible();
+  await expect(firstChoiceDialog.getByTestId('home-login-choice-parts')).toBeVisible();
+
+  await firstChoiceDialog.getByTestId('home-login-choice-ai').click();
+  await expect(firstChoiceDialog).toHaveCount(0);
+
+  const aiFlowDialog = page.getByTestId('home-ai-flow-choice-dialog');
+  await expect(aiFlowDialog).toBeVisible();
+  await expect(aiFlowDialog.getByTestId('home-ai-flow-choice-ai')).toBeVisible();
+  await expect(aiFlowDialog.getByTestId('home-ai-flow-choice-self-quote')).toBeVisible();
+  await expect(aiFlowDialog.getByTestId('home-ai-flow-choice-all-parts')).toBeVisible();
+
+  await aiFlowDialog.getByTestId('home-ai-flow-choice-ai').click();
+  await expect(aiFlowDialog).toHaveCount(0);
+  await expect(page.getByTestId('ai-chatbot-modal')).toBeVisible();
+  await expect(page.getByRole('heading', { name: '어떤 PC를 맞춰볼까요?' })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'AI 챗봇에게 PC 사양 질문' })).toBeVisible();
+});
+
+test('skips the first-run home choice prompt when assistant is explicitly opened', async ({ page }) => {
+  await openHomeAsUser(page, { dismissHomeChoice: false });
+  await page.goto('/?assistant=open');
 
   await expect(page.getByTestId('home-login-choice-dialog')).toHaveCount(0);
   await expect(page.getByTestId('home-ai-flow-choice-dialog')).toHaveCount(0);
   await expect(page.getByTestId('ai-chatbot-panel')).toBeVisible();
-  await expect(page.getByRole('textbox', { name: 'AI 챗봇에게 PC 사양 질문' })).toBeVisible();
-  await expect(page.getByRole('button', { name: '상담방 열기' })).toHaveCount(0);
+  await expect(page.getByRole('textbox', { name: 'AI 챗봇에게 PC 사양 질문' })).toBeFocused();
 });
 
 test('renders the option-one editorial home without search, ads, or fullpage snapping', async ({ page }) => {
