@@ -943,7 +943,15 @@ test('admin can drag self quote slot cards and save the fixed board layout', asy
     positions?: Record<string, { x: number; y: number }>;
     anchors?: Record<string, { card: { x: number; y: number }; part: { x: number; y: number } }>;
     mounts?: Record<string, {
-      part: { x: number; y: number; w: number };
+      part: {
+        x: number;
+        y: number;
+        w: number;
+        h?: number;
+        rotationZ?: number;
+        tiltX?: number;
+        tiltY?: number;
+      };
       zone: {
         x: number;
         y: number;
@@ -986,6 +994,21 @@ test('admin can drag self quote slot cards and save the fixed board layout', asy
             GPU: { card: { x: 35, y: 91 }, part: { x: 41, y: 57 } }
           },
           mounts: {
+            CPU: {
+              part: { x: 31.2, y: 31.7, w: 15, h: 19, rotationZ: 0, tiltX: 0, tiltY: 0 },
+              zone: {
+                x: 31.2,
+                y: 31.7,
+                w: 15,
+                h: 19,
+                points: [
+                  { x: 31.2, y: 31.7 },
+                  { x: 46.2, y: 31.7 },
+                  { x: 46.2, y: 50.7 },
+                  { x: 31.2, y: 50.7 }
+                ]
+              }
+            },
             GPU: {
               part: { x: 31.5, y: 49.25, w: 24.75 },
               zone: {
@@ -1116,37 +1139,36 @@ test('admin can drag self quote slot cards and save the fixed board layout', asy
   await expect(page.getByTestId('admin-slot-layout-board')).toBeVisible();
   await expect(page.getByTestId('admin-slot-layout-card-GPU')).toContainText('GPU');
   await expect(page.getByText('x 41 · y 53')).toBeVisible();
-  await expect(page.getByRole('heading', { name: '3D 장착 공간 배치' })).toBeVisible();
-  await expect(page.getByTestId('admin-gpu-mount-board')).toBeVisible();
-  await expect(page.getByTestId('admin-gpu-mount-part')).toBeVisible();
-  await expect(page.getByTestId('admin-gpu-mount-zone')).toBeVisible();
-  await expect(page.getByTestId('admin-gpu-mount-zone-polygon')).toHaveAttribute('points', '28,47.5 56,47.5 56,61 28,61');
-  await expect(page.getByTestId('admin-gpu-mount-zone-point-0')).toBeVisible();
-  await expect(page.getByTestId('admin-gpu-mount-zone-point-1')).toBeVisible();
-  await expect(page.getByTestId('admin-gpu-mount-zone-point-2')).toBeVisible();
-  await expect(page.getByTestId('admin-gpu-mount-zone-point-3')).toBeVisible();
-  await expect(page.getByTestId('admin-gpu-mount-part-resize-nw')).toBeVisible();
-  await expect(page.getByTestId('admin-gpu-mount-part-resize-ne')).toBeVisible();
-  await expect(page.getByTestId('admin-gpu-mount-part-resize-se')).toBeVisible();
-  await expect(page.getByTestId('admin-gpu-mount-part-resize-sw')).toBeVisible();
-  await expect(page.getByTestId('admin-gpu-mount-readout')).toContainText('부품 x 31.5 · y 49.25 · w 24.75');
-  await expect(page.getByTestId('admin-gpu-mount-readout')).toContainText('공간 x 28 · y 47.5 · w 28 · h 13.5');
-  await expect(page.getByTestId('admin-gpu-mount-readout')).toContainText('점 2 x 56 · y 47.5');
-  await expect(page.getByTestId('admin-ram-mount-board')).toBeVisible();
-  await expect(page.getByTestId('admin-ram-mount-part')).toBeVisible();
-  await expect(page.getByTestId('admin-ram-mount-part-resize-nw')).toBeVisible();
-  await expect(page.getByTestId('admin-ram-mount-part-resize-ne')).toBeVisible();
-  await expect(page.getByTestId('admin-ram-mount-part-resize-se')).toBeVisible();
-  await expect(page.getByTestId('admin-ram-mount-part-resize-sw')).toBeVisible();
-  await expect(page.getByTestId('admin-ram-mount-slot-1')).toBeVisible();
-  await expect(page.getByTestId('admin-ram-mount-slot-1-polygon')).toHaveAttribute('points', '52,31 54,31.5 54.5,49 52.5,48.5');
-  await expect(page.getByTestId('admin-ram-mount-slot-4-polygon')).toHaveAttribute('points', '61,29.5 63,30 63.5,47.5 61.5,47');
-  await expect(page.getByTestId('admin-ram-mount-slot-1-point-0')).toBeVisible();
-  await expect(page.getByTestId('admin-ram-mount-readout')).toContainText('부품 x 52 · y 30 · w 15');
-  await expect(page.getByTestId('admin-ram-mount-readout')).toContainText('슬롯 4 x 61 · y 29.5 · w 2.5 · h 18');
+  await expect(page.getByRole('heading', { name: '3D 부품·장착 공간 편집' })).toBeVisible();
+  await expect(page.getByTestId('admin-mount-editor-board')).toBeVisible();
+  await expect(page.locator('[data-testid^="admin-mount-category-"]')).toHaveCount(8);
+  await expect(page.locator('[data-testid^="admin-mount-part-"]')).toHaveCount(8);
+  await expect(page.getByTestId('admin-mount-part-CPU')).toHaveAttribute('data-selected', 'true');
+  await expect(page.getByTestId('admin-mount-resize-n')).toBeVisible();
+  await expect(page.getByTestId('admin-mount-resize-e')).toBeVisible();
+  await expect(page.getByTestId('admin-mount-resize-se')).toBeVisible();
+  await expect(page.getByTestId('admin-mount-rotate')).toBeVisible();
+
+  await page.getByTestId('admin-mount-input-x').fill('36');
+  await page.getByTestId('admin-mount-input-y').fill('32');
+  await page.getByTestId('admin-mount-input-w').fill('18');
+  await page.getByTestId('admin-mount-input-h').fill('22');
+  await page.getByTestId('admin-mount-input-rotationZ').fill('15');
+  await page.getByTestId('admin-mount-input-tiltX').fill('-10');
+  await page.getByTestId('admin-mount-input-tiltY').fill('8');
+
+  await page.getByRole('button', { name: '장착 공간' }).click();
+  await expect(page.getByTestId('admin-mount-zone-CPU-polygon')).toBeVisible();
+  await page.getByTestId('admin-mount-zone-CPU-point-1').press('ArrowRight');
+  await page.getByTestId('admin-mount-category-RAM').click();
+  await expect(page.locator('[data-testid^="admin-mount-zone-RAM-slot-"][data-testid$="-polygon"]')).toHaveCount(4);
+
+  await page.getByTestId('admin-mount-category-CPU').click();
+  await page.getByRole('button', { name: '부품 이미지' }).click();
 
   const gpuSlot = page.getByTestId('admin-slot-layout-card-GPU');
   await expect(gpuSlot).toBeVisible();
+  await gpuSlot.scrollIntoViewIfNeeded();
   const before = await gpuSlot.boundingBox();
   expect(before).not.toBeNull();
   await page.mouse.move((before?.x ?? 0) + 40, (before?.y ?? 0) + 30);
@@ -1161,85 +1183,16 @@ test('admin can drag self quote slot cards and save the fixed board layout', asy
   await expect.poll(() => savedPayload?.positions?.GPU?.x ?? 999).toBeLessThanOrEqual(60);
   await expect.poll(() => savedPayload?.positions?.GPU?.y ?? 0).toBeGreaterThan(53);
   await expect.poll(() => savedPayload?.positions?.PRICE).toBeUndefined();
-  await expect.poll(() => savedPayload?.mounts?.GPU?.part?.x ?? 0).toBe(31.5);
+  await expect.poll(() => savedPayload?.mounts?.CPU?.part?.x ?? 0).toBe(36);
+  await expect.poll(() => savedPayload?.mounts?.CPU?.part?.y ?? 0).toBe(32);
+  await expect.poll(() => savedPayload?.mounts?.CPU?.part?.w ?? 0).toBe(18);
+  await expect.poll(() => savedPayload?.mounts?.CPU?.part?.h ?? 0).toBe(22);
+  await expect.poll(() => savedPayload?.mounts?.CPU?.part?.rotationZ ?? 0).toBe(15);
+  await expect.poll(() => savedPayload?.mounts?.CPU?.part?.tiltX ?? 0).toBe(-10);
+  await expect.poll(() => savedPayload?.mounts?.CPU?.part?.tiltY ?? 0).toBe(8);
+  await expect.poll(() => savedPayload?.anchors?.CPU?.part?.x ?? 0).toBeGreaterThan(40);
+  await expect.poll(() => savedPayload?.mounts?.CPU?.zone?.points?.[1]?.x ?? 0).toBeGreaterThan(46.2);
   await expect(page.getByText('저장 완료')).toBeVisible();
-
-  const gpuMountPart = page.getByTestId('admin-gpu-mount-part');
-  await gpuMountPart.scrollIntoViewIfNeeded();
-  const mountBefore = await gpuMountPart.boundingBox();
-  expect(mountBefore).not.toBeNull();
-  await page.mouse.move((mountBefore?.x ?? 0) + 20, (mountBefore?.y ?? 0) + 20);
-  await page.mouse.down();
-  await page.mouse.move((mountBefore?.x ?? 0) + 120, (mountBefore?.y ?? 0) + 60, { steps: 8 });
-  await page.mouse.up();
-
-  const gpuZonePointsBeforeResize = await page.getByTestId('admin-gpu-mount-zone-polygon').getAttribute('points');
-  const gpuResizeHandle = page.getByTestId('admin-gpu-mount-part-resize-se');
-  const gpuResizeBefore = await gpuResizeHandle.boundingBox();
-  expect(gpuResizeBefore).not.toBeNull();
-  await page.mouse.move((gpuResizeBefore?.x ?? 0) + 4, (gpuResizeBefore?.y ?? 0) + 4);
-  await page.mouse.down();
-  await page.mouse.move((gpuResizeBefore?.x ?? 0) + 64, (gpuResizeBefore?.y ?? 0) + 28, { steps: 6 });
-  await page.mouse.up();
-  await page.getByRole('button', { name: '저장하기' }).click();
-  await expect.poll(() => savedPayload?.mounts?.GPU?.part?.w ?? 0).toBeGreaterThan(24.75);
-  await expect(page.getByTestId('admin-gpu-mount-zone-polygon')).toHaveAttribute('points', gpuZonePointsBeforeResize ?? '');
-
-  const zoneBody = page.getByTestId('admin-gpu-mount-zone');
-  await zoneBody.scrollIntoViewIfNeeded();
-  const zoneBefore = await zoneBody.boundingBox();
-  expect(zoneBefore).not.toBeNull();
-  await page.mouse.move((zoneBefore?.x ?? 0) + 30, (zoneBefore?.y ?? 0) + 20);
-  await page.mouse.down();
-  await page.mouse.move((zoneBefore?.x ?? 0) + 60, (zoneBefore?.y ?? 0) + 35, { steps: 6 });
-  await page.mouse.up();
-
-  const pointHandle = page.getByTestId('admin-gpu-mount-zone-point-1');
-  await pointHandle.scrollIntoViewIfNeeded();
-  const pointBefore = await pointHandle.boundingBox();
-  expect(pointBefore).not.toBeNull();
-  await page.mouse.move((pointBefore?.x ?? 0) + 4, (pointBefore?.y ?? 0) + 4);
-  await page.mouse.down();
-  await page.mouse.move((pointBefore?.x ?? 0) + 44, (pointBefore?.y ?? 0) - 20, { steps: 6 });
-  await page.mouse.up();
-
-  await page.getByRole('button', { name: '저장하기' }).click();
-  await expect.poll(() => savedPayload?.mounts?.GPU?.part?.x ?? 0).toBeGreaterThan(31.5);
-  await expect.poll(() => savedPayload?.mounts?.GPU?.part?.y ?? 0).toBeGreaterThan(49.25);
-  await expect.poll(() => savedPayload?.mounts?.GPU?.part?.w ?? 0).toBeGreaterThan(24.75);
-  await expect.poll(() => savedPayload?.mounts?.GPU?.zone?.points?.[0]?.x ?? 0).toBeGreaterThan(28);
-  await expect.poll(() => savedPayload?.mounts?.GPU?.zone?.points?.[0]?.y ?? 0).toBeGreaterThan(47.5);
-  await expect.poll(() => savedPayload?.mounts?.GPU?.zone?.points?.[1]?.x ?? 0).toBeGreaterThan(56);
-  await expect.poll(() => savedPayload?.mounts?.GPU?.zone?.points?.[1]?.y ?? 999).toBeLessThan(47.5);
-  await expect.poll(() => savedPayload?.mounts?.GPU?.zone?.w ?? 0).toBeGreaterThan(28);
-
-  const ramSlotTwoPointsBeforeResize = await page.getByTestId('admin-ram-mount-slot-2-polygon').getAttribute('points');
-  const ramResizeHandle = page.getByTestId('admin-ram-mount-part-resize-se');
-  await ramResizeHandle.scrollIntoViewIfNeeded();
-  const ramResizeBefore = await ramResizeHandle.boundingBox();
-  expect(ramResizeBefore).not.toBeNull();
-  await page.mouse.move((ramResizeBefore?.x ?? 0) + 4, (ramResizeBefore?.y ?? 0) + 4);
-  await page.mouse.down();
-  await page.mouse.move((ramResizeBefore?.x ?? 0) + 44, (ramResizeBefore?.y ?? 0) + 18, { steps: 6 });
-  await page.mouse.up();
-  await page.getByRole('button', { name: '저장하기' }).click();
-  await expect.poll(() => savedPayload?.mounts?.RAM?.part?.w ?? 0).toBeGreaterThan(15);
-  await expect(page.getByTestId('admin-ram-mount-slot-2-polygon')).toHaveAttribute('points', ramSlotTwoPointsBeforeResize ?? '');
-
-  const ramSlotHandle = page.getByTestId('admin-ram-mount-slot-2-point-1');
-  await ramSlotHandle.scrollIntoViewIfNeeded();
-  const ramHandleBefore = await ramSlotHandle.boundingBox();
-  expect(ramHandleBefore).not.toBeNull();
-  await page.mouse.move((ramHandleBefore?.x ?? 0) + 4, (ramHandleBefore?.y ?? 0) + 4);
-  await page.mouse.down();
-  await page.mouse.move((ramHandleBefore?.x ?? 0) + 34, (ramHandleBefore?.y ?? 0) - 14, { steps: 6 });
-  await page.mouse.up();
-
-  await page.getByRole('button', { name: '저장하기' }).click();
-  await expect.poll(() => savedPayload?.mounts?.RAM?.zone?.slots?.length ?? 0).toBe(4);
-  await expect.poll(() => savedPayload?.mounts?.RAM?.zone?.slots?.[1]?.slotIndex ?? 0).toBe(2);
-  await expect.poll(() => savedPayload?.mounts?.RAM?.zone?.slots?.[1]?.points?.[1]?.x ?? 0).toBeGreaterThan(57);
-  await expect.poll(() => savedPayload?.mounts?.RAM?.zone?.slots?.[1]?.points?.[1]?.y ?? 999).toBeLessThan(31);
 
   await page.getByRole('button', { name: '기본값으로 초기화' }).click();
   await expect.poll(() => resetCalled).toBe(true);

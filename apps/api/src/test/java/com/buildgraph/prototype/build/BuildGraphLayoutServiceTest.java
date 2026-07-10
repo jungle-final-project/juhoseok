@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 
 import com.buildgraph.prototype.user.CurrentUserService;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -44,6 +45,110 @@ class BuildGraphLayoutServiceTest {
         assertThat(part).containsEntry("x", 31.5).containsEntry("y", 49.25).containsEntry("w", 24.75);
         assertThat(zone).containsEntry("x", 28.0).containsEntry("y", 47.5).containsEntry("w", 28.0).containsEntry("h", 13.5);
         assertThat(castList(zone.get("points"))).hasSize(4);
+    }
+
+    @Test
+    void saveDefaultLayoutPersistsAllPartMountsWithIndependentSizeAndOrientation() {
+        BuildGraphLayoutService service = new BuildGraphLayoutService(mock(JdbcTemplate.class));
+        Map<String, Object> mounts = new LinkedHashMap<>();
+        for (String category : List.of("CPU", "MOTHERBOARD", "RAM", "GPU", "STORAGE", "PSU", "CASE", "COOLER")) {
+            Map<String, Object> zone = "RAM".equals(category)
+                    ? Map.of("x", 20.0, "y", 20.0, "w", 16.0, "h", 24.0)
+                    : Map.of("x", 20.0, "y", 20.0, "w", 16.0, "h", 24.0);
+            mounts.put(category, Map.of(
+                    "part", Map.of(
+                            "x", 20.0,
+                            "y", 18.0,
+                            "w", 16.0,
+                            "h", 24.0,
+                            "rotationZ", 18.0,
+                            "tiltX", -12.0,
+                            "tiltY", 8.0
+                    ),
+                    "zone", zone
+            ));
+        }
+
+        Map<String, Object> response = service.saveDefaultLayout(Map.of(
+                "positions", Map.of("CPU", Map.of("x", 120, "y", 180)),
+                "mounts", mounts
+        ), ADMIN);
+
+        Map<String, Object> savedMounts = castMap(response.get("mounts"));
+        assertThat(savedMounts.keySet()).containsExactlyInAnyOrder(
+                "CPU", "MOTHERBOARD", "RAM", "GPU", "STORAGE", "PSU", "CASE", "COOLER"
+        );
+        Map<String, Object> cpuPart = castMap(castMap(savedMounts.get("CPU")).get("part"));
+        assertThat(cpuPart)
+                .containsEntry("h", 24.0)
+                .containsEntry("rotationZ", 18.0)
+                .containsEntry("tiltX", -12.0)
+                .containsEntry("tiltY", 8.0);
+        assertThat(castList(castMap(castMap(savedMounts.get("COOLER")).get("zone")).get("points"))).hasSize(4);
+        assertThat(castList(castMap(castMap(savedMounts.get("RAM")).get("zone")).get("slots"))).hasSize(4);
+    }
+
+    @Test
+    void saveDefaultLayoutAcceptsLegacyMountPartWithoutHeightOrOrientation() {
+        BuildGraphLayoutService service = new BuildGraphLayoutService(mock(JdbcTemplate.class));
+
+        Map<String, Object> response = service.saveDefaultLayout(Map.of(
+                "positions", Map.of("GPU", Map.of("x", 520, "y", 340)),
+                "mounts", Map.of(
+                        "GPU", Map.of(
+                                "part", Map.of("x", 31.5, "y", 49.25, "w", 24.75),
+                                "zone", Map.of("x", 28.0, "y", 47.5, "w", 28.0, "h", 13.5)
+                        )
+                )
+        ), ADMIN);
+
+        Map<String, Object> part = castMap(castMap(castMap(response.get("mounts")).get("GPU")).get("part"));
+        assertThat(part).containsEntry("w", 24.75);
+        assertThat(part).doesNotContainKeys("h", "rotationZ", "tiltX", "tiltY");
+    }
+
+    @Test
+    void saveDefaultLayoutRejectsOutOfRangePartOrientation() {
+        BuildGraphLayoutService service = new BuildGraphLayoutService(mock(JdbcTemplate.class));
+
+        assertThatThrownBy(() -> service.saveDefaultLayout(Map.of(
+                "positions", Map.of("CPU", Map.of("x", 120, "y", 180)),
+                "mounts", Map.of(
+                        "CPU", Map.of(
+                                "part", Map.of(
+                                        "x", 20.0,
+                                        "y", 18.0,
+                                        "w", 16.0,
+                                        "h", 24.0,
+                                        "rotationZ", 181.0,
+                                        "tiltX", -12.0,
+                                        "tiltY", 8.0
+                                ),
+                                "zone", Map.of("x", 20.0, "y", 20.0, "w", 16.0, "h", 24.0)
+                        )
+                )
+        ), ADMIN))
+                .isInstanceOf(ResponseStatusException.class)
+                .extracting("statusCode")
+                .isEqualTo(HttpStatus.BAD_REQUEST);
+    }
+
+    @Test
+    void saveDefaultLayoutRejectsPartBoundsOutsideScene() {
+        BuildGraphLayoutService service = new BuildGraphLayoutService(mock(JdbcTemplate.class));
+
+        assertThatThrownBy(() -> service.saveDefaultLayout(Map.of(
+                "positions", Map.of("CPU", Map.of("x", 120, "y", 180)),
+                "mounts", Map.of(
+                        "CPU", Map.of(
+                                "part", Map.of("x", 90.0, "y", 80.0, "w", 20.0, "h", 25.0),
+                                "zone", Map.of("x", 20.0, "y", 20.0, "w", 16.0, "h", 24.0)
+                        )
+                )
+        ), ADMIN))
+                .isInstanceOf(ResponseStatusException.class)
+                .extracting("statusCode")
+                .isEqualTo(HttpStatus.BAD_REQUEST);
     }
 
     @Test
@@ -214,13 +319,13 @@ class BuildGraphLayoutServiceTest {
     }
 
     @Test
-    void saveDefaultLayoutRejectsUnsupportedMountCategory() {
+    void saveDefaultLayoutRejectsPricePseudoNodeAsMountCategory() {
         BuildGraphLayoutService service = new BuildGraphLayoutService(mock(JdbcTemplate.class));
 
         assertThatThrownBy(() -> service.saveDefaultLayout(Map.of(
                 "positions", Map.of("GPU", Map.of("x", 520, "y", 340)),
                 "mounts", Map.of(
-                        "CPU", Map.of(
+                        "PRICE", Map.of(
                                 "part", Map.of("x", 31.5, "y", 49.25, "w", 24.75),
                                 "zone", Map.of("x", 28.0, "y", 47.5, "w", 28.0, "h", 13.5)
                         )

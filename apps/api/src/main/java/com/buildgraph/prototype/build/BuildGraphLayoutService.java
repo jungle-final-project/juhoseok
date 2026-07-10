@@ -30,8 +30,10 @@ public class BuildGraphLayoutService {
     private static final Set<String> ANCHOR_CATEGORIES = Set.of(
             "CPU", "MOTHERBOARD", "RAM", "GPU", "STORAGE", "PSU", "CASE", "COOLER"
     );
-    // 실제 3D 부품 이미지 위치와 장착 안내선 편집 대상. GPU는 단일 zone, RAM은 DIMM 4슬롯 zone.
-    private static final Set<String> MOUNT_CATEGORIES = Set.of("GPU", "RAM");
+    // 실제 3D 부품 이미지 위치와 장착 안내선 편집 대상. PRICE는 실제 부품이 아니므로 제외한다.
+    private static final Set<String> MOUNT_CATEGORIES = Set.of(
+            "CPU", "MOTHERBOARD", "RAM", "GPU", "STORAGE", "PSU", "CASE", "COOLER"
+    );
     private final JdbcTemplate jdbcTemplate;
 
     public BuildGraphLayoutService(JdbcTemplate jdbcTemplate) {
@@ -328,11 +330,51 @@ public class BuildGraphLayoutService {
 
     private static GraphMountPart mountPart(Object value) {
         Map<String, Object> part = objectMap(value);
+        double x = mountCoordinate(part.get("x"), "x");
+        double y = mountCoordinate(part.get("y"), "y");
+        double w = mountSize(part.get("w"), "w");
+        Double h = part.containsKey("h") ? mountSize(part.get("h"), "h") : null;
+        if (x + w > 100 || (h != null && y + h > 100)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "부품 이미지 영역이 3D scene 범위를 벗어납니다.");
+        }
         return new GraphMountPart(
-                mountCoordinate(part.get("x"), "x"),
-                mountCoordinate(part.get("y"), "y"),
-                mountCoordinate(part.get("w"), "w")
+                x,
+                y,
+                w,
+                h,
+                optionalPartAngle(part, "rotationZ", -180.0, 180.0),
+                optionalPartAngle(part, "tiltX", -30.0, 30.0),
+                optionalPartAngle(part, "tiltY", -30.0, 30.0)
         );
+    }
+
+    private static double mountSize(Object value, String key) {
+        double size = mountCoordinate(value, key);
+        if (size <= 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, key + " 장착 크기는 0보다 커야 합니다.");
+        }
+        return size;
+    }
+
+    private static Double optionalPartAngle(Map<String, Object> part, String key, double min, double max) {
+        if (!part.containsKey(key)) {
+            return null;
+        }
+        Object value = part.get(key);
+        double angle;
+        if (value instanceof Number number) {
+            angle = number.doubleValue();
+        } else {
+            try {
+                angle = Double.parseDouble(String.valueOf(value));
+            } catch (NumberFormatException exception) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, key + " 각도가 숫자가 아닙니다.");
+            }
+        }
+        if (!Double.isFinite(angle) || angle < min || angle > max) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, key + " 각도 범위가 올바르지 않습니다.");
+        }
+        return angle;
     }
 
     private static GraphMountZone mountZone(String category, Object value) {
@@ -547,9 +589,33 @@ public class BuildGraphLayoutService {
         }
     }
 
-    public record GraphMountPart(double x, double y, double w) {
+    public record GraphMountPart(
+            double x,
+            double y,
+            double w,
+            Double h,
+            Double rotationZ,
+            Double tiltX,
+            Double tiltY
+    ) {
         Map<String, Object> toMap() {
-            return Map.of("x", x, "y", y, "w", w);
+            Map<String, Object> result = new LinkedHashMap<>();
+            result.put("x", x);
+            result.put("y", y);
+            result.put("w", w);
+            if (h != null) {
+                result.put("h", h);
+            }
+            if (rotationZ != null) {
+                result.put("rotationZ", rotationZ);
+            }
+            if (tiltX != null) {
+                result.put("tiltX", tiltX);
+            }
+            if (tiltY != null) {
+                result.put("tiltY", tiltY);
+            }
+            return result;
         }
     }
 

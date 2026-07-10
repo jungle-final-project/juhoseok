@@ -207,6 +207,16 @@ def main() -> None:
     if {"itemId", "replacementPartId"} & set(change_part_properties):
         raise SystemExit("ChangePartRequest must not use legacy itemId/replacementPartId")
 
+    mount_part_properties = schemas["BuildGraphLayoutMountPartDto"].get("properties", {})
+    required_mount_part_fields = {"x", "y", "w", "h", "rotationZ", "tiltX", "tiltY"}
+    if required_mount_part_fields - set(mount_part_properties):
+        raise SystemExit("BuildGraphLayoutMountPartDto must expose position, size, and 2.5D orientation fields")
+    if mount_part_properties["rotationZ"].get("minimum") != -180 or mount_part_properties["rotationZ"].get("maximum") != 180:
+        raise SystemExit("BuildGraphLayoutMountPartDto.rotationZ must allow -180..180")
+    for field in ["tiltX", "tiltY"]:
+        if mount_part_properties[field].get("minimum") != -30 or mount_part_properties[field].get("maximum") != 30:
+            raise SystemExit(f"BuildGraphLayoutMountPartDto.{field} must allow -30..30")
+
     error_code_enum = set(
         schemas["ErrorResponse"]
         .get("properties", {})

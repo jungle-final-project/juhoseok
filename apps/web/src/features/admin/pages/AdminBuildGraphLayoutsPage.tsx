@@ -34,6 +34,7 @@ import {
   saveDefaultBuildGraphLayout,
   type BuildGraphAnchor
 } from '../adminApi';
+import { AllPartsMountEditor } from '../components/AllPartsMountEditor';
 import type { PartCategory } from '../../quote/aiSelection';
 
 type SaveState = 'idle' | 'dirty' | 'saved' | 'reset';
@@ -670,117 +671,21 @@ export function AdminBuildGraphLayoutsPage() {
           </div>
         </section>
 
-        <section className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
-          <div className="border-b border-slate-200 px-5 py-3">
-            <h2 className="text-sm font-black text-brand-navy">3D 장착 공간 배치</h2>
-            <p className="mt-1 text-xs text-slate-500">
-              GPU는 단일 PCIe 영역, RAM은 DIMM 4개 슬롯 영역을 조정합니다. 파란 점선 영역은 self-quote의 장착 안내선으로 표시됩니다.
-            </p>
-          </div>
-          <div className="grid gap-4 bg-[linear-gradient(180deg,#f8fafc_0%,#ffffff_100%)] p-4 lg:grid-cols-[minmax(0,1fr)_280px]">
-            <div
-              ref={mountBoardRef}
-              data-testid="admin-gpu-mount-board"
-              onPointerMove={handleMountPointerMove}
-              onPointerUp={stopMountDrag}
-              onPointerCancel={stopMountDrag}
-              className="relative aspect-[16/8.4] overflow-hidden rounded-lg border border-slate-200 bg-[#f6fbff] bg-contain bg-center bg-no-repeat"
-              style={{ backgroundImage: `url(${SLOT_BOARD_ISO_SCENE})` }}
-            >
-              <svg
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-0 z-10 h-full w-full"
-                viewBox="0 0 100 100"
-                preserveAspectRatio="none"
-              >
-                <polygon
-                  data-testid="admin-gpu-mount-zone-polygon"
-                  points={mountZonePolygonPoints(gpuMount.zone)}
-                  className="fill-sky-400/10 stroke-sky-400"
-                  strokeWidth="0.45"
-                  strokeDasharray="1.4 1.1"
-                  vectorEffect="non-scaling-stroke"
-                />
-              </svg>
-              <button
-                type="button"
-                data-testid="admin-gpu-mount-zone"
-                aria-label="GPU 장착 공간 이동"
-                title="GPU 장착 공간 이동"
-                onPointerDown={(event) => startMountDrag(event, 'zone')}
-                onKeyDown={(event) => handleMountKeyDown(event, 'zone')}
-                style={mountZoneStyle(gpuMount.zone)}
-                className={`absolute z-20 touch-none cursor-grab rounded text-left transition focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue ${
-                  draggingMount === 'zone' ? 'cursor-grabbing bg-sky-400/10 ring-4 ring-sky-100' : ''
-                }`}
-              >
-                <span className="absolute left-2 top-1 rounded bg-white/90 px-1.5 py-0.5 text-[10px] font-black text-sky-700 shadow-sm">GPU 장착 공간</span>
-              </button>
-              {gpuMount.zone.points?.map((point, index) => (
-                <button
-                  key={index}
-                  type="button"
-                  data-testid={`admin-gpu-mount-zone-point-${index}`}
-                  aria-label={`GPU 장착 공간 ${index + 1}번 꼭짓점 이동`}
-                  title={`GPU 장착 공간 ${index + 1}번 꼭짓점 이동`}
-                  onPointerDown={(event) => startMountDrag(event, 'zone-point', index)}
-                  onKeyDown={(event) => handleMountKeyDown(event, 'zone-point', index)}
-                  style={mountZonePointStyle(point)}
-                  className={`absolute z-40 h-4 w-4 touch-none cursor-move rounded-full border-2 border-white bg-sky-500 shadow-sm transition focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue ${
-                    draggingMount === 'zone-point' ? 'scale-125 ring-4 ring-sky-100' : ''
-                  }`}
-                >
-                  <span className="sr-only">{index + 1}번 꼭짓점</span>
-                </button>
-              ))}
-              <button
-                type="button"
-                data-testid="admin-gpu-mount-part"
-                aria-label="GPU 부품 위치 이동"
-                title="GPU 부품 위치 이동"
-                onPointerDown={(event) => startMountDrag(event, 'part')}
-                onKeyDown={(event) => handleMountKeyDown(event, 'part')}
-                style={mountPartStyle(gpuMount.part)}
-                className={`absolute z-30 touch-none cursor-grab focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue ${
-                  draggingMount === 'part' ? 'cursor-grabbing drop-shadow-lg' : ''
-                }`}
-              >
-                <span className="absolute -top-6 left-0 whitespace-nowrap rounded bg-white px-2 py-1 text-[10px] font-black text-brand-blue shadow-sm">GPU 부품 위치</span>
-                <img src={SLOT_ISO_ART.GPU.src} alt="" aria-hidden="true" className="w-full select-none" draggable={false} />
-              </button>
-              <MountPartResizeHandles
-                categoryLabel="GPU"
-                testIdPrefix="admin-gpu-mount-part"
-                part={gpuMount.part}
-                isDragging={draggingMount === 'part-resize'}
-                onPointerDown={(event, corner) => startMountDrag(event, 'part-resize', undefined, corner)}
-                onKeyDown={handleMountResizeKeyDown}
-              />
-            </div>
-            <div className="rounded border border-slate-200 bg-white p-4">
-              <h3 className="text-xs font-black text-brand-navy">GPU mount 좌표</h3>
-              <div data-testid="admin-gpu-mount-readout" className="mt-3 space-y-2 text-xs">
-                <div className="rounded bg-slate-50 px-3 py-2 font-mono text-slate-600">
-                  부품 x {formatMountNumber(gpuMount.part.x)} · y {formatMountNumber(gpuMount.part.y)} · w {formatMountNumber(gpuMount.part.w)}
-                </div>
-                <div className="rounded bg-slate-50 px-3 py-2 font-mono text-slate-600">
-                  공간 x {formatMountNumber(gpuMount.zone.x)} · y {formatMountNumber(gpuMount.zone.y)} · w {formatMountNumber(gpuMount.zone.w)} · h {formatMountNumber(gpuMount.zone.h)}
-                </div>
-                <div className="grid gap-1 rounded bg-slate-50 px-3 py-2 font-mono text-slate-600">
-                  {gpuMount.zone.points?.map((point, index) => (
-                    <div key={index}>
-                      점 {index + 1} x {formatMountNumber(point.x)} · y {formatMountNumber(point.y)}
-                    </div>
-                  ))}
-                </div>
-              </div>
-              <p className="mt-3 break-keep text-xs leading-5 text-slate-500">
-                좌표는 3D scene 기준 percent입니다. 저장 후 사용자 self-quote의 GPU 이미지와 장착 안내선에 반영됩니다.
-              </p>
-            </div>
-          </div>
-          <RamMountEditorSection mount={ramMount} onChange={updateRamMount} />
-        </section>
+        <AllPartsMountEditor
+          mounts={mounts}
+          anchors={anchors}
+          onMountChange={(category, mount) => {
+            setMounts((current) => ({ ...current, [category]: mount }));
+            setSaveState('dirty');
+          }}
+          onPartAnchorChange={(category, point) => {
+            setAnchors((current) => ({
+              ...current,
+              [category]: { ...current[category], part: point }
+            }));
+            setSaveState('dirty');
+          }}
+        />
 
         <section className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
           <div className="border-b border-slate-200 px-5 py-3">

@@ -495,7 +495,7 @@ test('uses loadable PNG component art for every mounted part in 3D UI', async ({
     CPU: '/slot-board/photoreal/display/cpu.png',
     MOTHERBOARD: '/slot-board/photoreal/iso/motherboard-detailed.png',
     RAM: '/slot-board/fucking-hd/comram.png',
-    GPU: '/slot-board/fucking-hd/comgpu.png',
+    GPU: '/slot-board/photoreal/display/gpu-pcie-perspective.png',
     STORAGE: '/slot-board/photoreal/display/ssd.png',
     PSU: '/slot-board/photoreal/display/psu.png',
     CASE: '/slot-board/photoreal/display/case.png',
@@ -671,18 +671,7 @@ test('draws a card-to-part elbow connector only for the selected card in 3D view
   await expect(connector).toHaveCount(0);
 });
 
-test('uses a border-only asset for selected 3D motherboard highlight', async ({ request }) => {
-  const response = await request.get('/slot-board/iso/scene-board-blue-highlight.svg');
-  const svg = await response.text();
-
-  expect(response.ok()).toBeTruthy();
-  expect(svg).toContain('viewBox="0 0 1600 840"');
-  expect(svg).toMatch(/stroke="#60a5fa"|stroke="#93c5fd"/);
-  expect(svg).not.toMatch(/<(linearGradient|radialGradient)\b/);
-  expect(svg).not.toMatch(/\sfill="(?!none")[^"]+"/);
-});
-
-test('highlights only the blue scene board layer when motherboard is selected in 3D view', async ({ page }) => {
+test('highlights the detailed motherboard image when motherboard is selected in 3D view', async ({ page }) => {
   await loginAsUser(page);
   await page.route('**/api/quote-drafts/current**', async (route) => {
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(fullDraft) });
@@ -694,16 +683,15 @@ test('highlights only the blue scene board layer when motherboard is selected in
   await page.goto('/self-quote');
   await page.getByRole('switch', { name: '3D UI 보기' }).click();
 
-  await expect(page.getByTestId('slot-board-motherboard-highlight')).toHaveAttribute('data-active', 'false');
+  await expect(page.getByTestId('slot-board-motherboard-highlight')).toHaveCount(0);
   await page.getByTestId('slot-MOTHERBOARD').getByRole('button', { name: '메인보드 슬롯 열기' }).click();
 
   await expect(page).toHaveURL('/self-quote?category=MOTHERBOARD');
-  await expect(page.getByTestId('slot-board-motherboard-highlight')).toHaveAttribute('data-active', 'true');
-  await expect(page.getByTestId('slot-board-motherboard-highlight')).toHaveCSS('background-image', /scene-board-blue-highlight\.svg/);
-  await expect(page.getByTestId('slot-board-motherboard-art')).not.toHaveAttribute('data-selected', 'true');
-  await expect(page.getByTestId('iso-part-MOTHERBOARD')).toHaveAttribute('data-selected', 'false');
-  await expect(page.getByTestId('iso-part-MOTHERBOARD')).toHaveAttribute('data-spotlight', 'false');
-  await expect(page.getByTestId('iso-part-MOTHERBOARD')).toHaveAttribute('data-dimmed', 'true');
+  const motherboard = page.getByTestId('iso-part-MOTHERBOARD');
+  await expect(motherboard.locator('img')).toHaveAttribute('src', '/slot-board/photoreal/iso/motherboard-detailed.png');
+  await expect(motherboard).toHaveAttribute('data-selected', 'true');
+  await expect(motherboard).toHaveAttribute('data-spotlight', 'true');
+  await expect(motherboard).toHaveAttribute('data-dimmed', 'false');
   await expect(page.getByTestId('iso-part-CPU')).toHaveAttribute('data-dimmed', 'true');
   await expect(page.getByTestId('iso-part-GPU')).toHaveAttribute('data-dimmed', 'true');
 });
@@ -765,7 +753,7 @@ test('applies admin GPU mount placement and zone in the 3D slot board', async ({
         positions: {},
         mounts: {
           GPU: {
-            part: { x: 35, y: 50, w: 26 },
+            part: { x: 35, y: 50, w: 26, h: 20, rotationZ: 18, tiltX: -12, tiltY: 8 },
             zone: {
               x: 34,
               y: 47,
@@ -788,7 +776,11 @@ test('applies admin GPU mount placement and zone in the 3D slot board', async ({
   await page.getByRole('switch', { name: '3D UI 보기' }).click();
 
   const gpuPart = page.getByTestId('iso-part-GPU');
-  await expect(gpuPart).toHaveAttribute('style', /left: 35%; top: 50%; width: 26%/);
+  await expect(gpuPart).toHaveAttribute('style', /left: 35%; top: 50%; width: 26%; height: 20%/);
+  const gpuTransform = page.getByTestId('iso-part-transform-GPU');
+  await expect(gpuTransform).toHaveAttribute('style', /--rotation-z: 18deg/);
+  await expect(gpuTransform).toHaveAttribute('style', /--tilt-x: -12deg/);
+  await expect(gpuTransform).toHaveAttribute('style', /--tilt-y: 8deg/);
 
   await page.getByTestId('slot-GPU').getByRole('button', { name: 'GPU 슬롯 열기' }).click();
   const gpuZone = page.getByTestId('iso-mount-zone-GPU');
@@ -797,12 +789,63 @@ test('applies admin GPU mount placement and zone in the 3D slot board', async ({
 
   const connector = page.getByTestId('iso-card-connector');
   await expect(connector).toHaveAttribute('data-anchor-source', 'auto');
-  await expect.poll(() => connector.locator('path').getAttribute('d')).toContain('48 59.1');
+  await expect.poll(() => connector.locator('path').getAttribute('d')).toMatch(/L 48\.27 59\.16$/);
 
   await page.getByTestId('iso-part-marker-GPU').click();
   const popover = page.getByTestId('slot-problem-popover');
   await expect(popover).toBeVisible();
   await expect(popover).toHaveAttribute('style', /--problem-x: 62%; --problem-y: 51%/);
+});
+
+test('applies CPU placement, independent size, orientation and mount zone from the admin layout', async ({ page }) => {
+  await loginAsUser(page);
+  await page.route('**/api/quote-drafts/current**', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(fullDraft) });
+  });
+  await page.route('**/api/parts**', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items: [], page: 0, size: 20, total: 0 }) });
+  });
+  await page.route('**/api/build-graphs/resolve', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(buildGraphResponse()) });
+  });
+  await page.route('**/api/build-graph-layouts/default', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        layoutKey: 'DEFAULT',
+        source: 'SAVED',
+        positions: {},
+        mounts: {
+          CPU: {
+            part: { x: 22, y: 18, w: 20, h: 24, rotationZ: -20, tiltX: 10, tiltY: -6 },
+            zone: {
+              x: 21,
+              y: 17,
+              w: 22,
+              h: 26,
+              points: [
+                { x: 21, y: 18 },
+                { x: 42, y: 17 },
+                { x: 43, y: 42 },
+                { x: 22, y: 43 }
+              ]
+            }
+          }
+        }
+      })
+    });
+  });
+
+  await page.goto('/self-quote');
+  await page.getByRole('switch', { name: '3D UI 보기' }).click();
+
+  await expect(page.getByTestId('iso-part-CPU')).toHaveAttribute('style', /left: 22%; top: 18%; width: 20%; height: 24%/);
+  await expect(page.getByTestId('iso-part-transform-CPU')).toHaveAttribute('style', /--rotation-z: -20deg/);
+
+  await page.getByTestId('slot-CPU').getByRole('button', { name: 'CPU 슬롯 열기' }).click();
+  await expect(page.getByTestId('iso-mount-zone-CPU')).toBeVisible();
+  await expect(page.getByTestId('iso-mount-zone-CPU-polygon')).toHaveAttribute('points', '21,18 42,17 43,42 22,43');
 });
 
 test('falls back to rectangular GPU mount zone when admin layout omits polygon points', async ({ page }) => {
@@ -2076,15 +2119,26 @@ test('flashes the slot after attaching a part without breaking the flow', async 
   });
 
   await page.goto('/self-quote?category=GPU');
+  await page.getByRole('switch', { name: '3D UI 보기' }).click();
 
   const gpuSlot = page.getByTestId('slot-GPU');
+  const gpuPart = page.getByTestId('iso-part-GPU');
+  const gpuZone = page.getByTestId('iso-mount-zone-GPU');
   await expect(gpuSlot).toHaveAttribute('data-flash', 'false');
+  await expect(gpuPart).toHaveCount(0);
+  await expect(gpuZone).toHaveAttribute('data-mounting', 'false');
+  await expect(page.getByTestId('iso-mount-impact-GPU')).toHaveCount(0);
   await page.getByRole('button', { name: '플래시 GPU 후보 담기' }).click();
 
-  // 장착 직후 flash 상태가 켜졌다가 자동으로 꺼지고, 조작 흐름은 그대로 동작한다.
+  // 장착 직후 카드뿐 아니라 실제 3D 장착 공간과 부품이 같은 신호로 점등된다.
   await expect(gpuSlot).toHaveAttribute('data-flash', 'true');
   await expect(gpuSlot).toHaveAttribute('title', '플래시 GPU 후보');
+  await expect(gpuPart).toHaveAttribute('data-mounting', 'true');
+  await expect(gpuZone).toHaveAttribute('data-mounting', 'true');
+  await expect(page.getByTestId('iso-mount-impact-GPU')).toBeVisible();
   await expect(gpuSlot).toHaveAttribute('data-flash', 'false', { timeout: 3000 });
+  await expect(gpuZone).toHaveAttribute('data-mounting', 'false');
+  await expect(page.getByTestId('iso-mount-impact-GPU')).toHaveCount(0);
 });
 
 test('keeps attach and remove flows working with reduced motion', async ({ page }) => {

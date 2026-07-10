@@ -118,6 +118,10 @@ export type BuildGraphMount = {
     x: number;
     y: number;
     w: number;
+    h?: number;
+    rotationZ?: number;
+    tiltX?: number;
+    tiltY?: number;
   };
   zone: {
     x: number;

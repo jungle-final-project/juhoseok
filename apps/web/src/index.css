@@ -472,6 +472,20 @@ background:
   transition: filter 0.25s ease;
 }
 
+.iso-part-transform {
+  transform:
+    rotateZ(var(--rotation-z, 0deg))
+    rotateX(var(--tilt-x, 0deg))
+    rotateY(var(--tilt-y, 0deg));
+  transform-origin: center;
+  transform-style: preserve-3d;
+  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.iso-part-transform .iso-part-img {
+  backface-visibility: hidden;
+}
+
 .slot-board-iso-scene-highlight {
   opacity: 0;
   filter:
@@ -636,6 +650,7 @@ background:
 
 @media (prefers-reduced-motion: reduce) {
   .iso-part,
+  .iso-part-transform,
   .iso-part-img,
   .slot-board-iso-scene-highlight,
   .slot-problem-marker,

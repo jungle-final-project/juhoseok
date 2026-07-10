@@ -33,6 +33,11 @@ export type SlotIsoArt = {
   y: number;
   /** 씬 너비 대비 아트 너비 % */
   w: number;
+  /** 씬 높이 대비 아트 높이 %. 현재 이미지의 고유 비율을 1600x840 scene에 맞춰 환산한다. */
+  h: number;
+  rotationZ?: number;
+  tiltX?: number;
+  tiltY?: number;
   /** 장착 모션: 수직 드롭 / 베이 슬라이드 / 크로스페이드 */
   mount: 'drop' | 'slide' | 'fade';
   /** 쌓임 순서. 케이스가 가장 뒤, 쿨러가 가장 앞. */
@@ -43,6 +48,10 @@ export type SlotBoardMountPart = {
   x: number;
   y: number;
   w: number;
+  h?: number;
+  rotationZ?: number;
+  tiltX?: number;
+  tiltY?: number;
 };
 
 export type SlotBoardMountPoint = {
@@ -78,25 +87,49 @@ export type SlotBoardMounts = Partial<Record<PartCategory, SlotBoardMount>>;
 // 씬의 소켓 프린트 위치(CPU 소켓, RAM 슬롯, PCIe, M.2, PSU 베이)에 맞춘 고정 좌표.
 // 관리자 드래그 좌표는 콜아웃 카드에만 적용되고, 이 물리 위치는 바뀌지 않는다.
 export const SLOT_ISO_ART: Record<PartCategory, SlotIsoArt> = {
-  CASE: { src: '/slot-board/photoreal/display/case.png', x: 69, y: 30, w: 20, mount: 'fade', z: 1 },
-  MOTHERBOARD: { src: '/slot-board/photoreal/iso/motherboard-detailed.png', x: 15, y: 26.2, w: 57.5, mount: 'fade', z: 2 },
-  CPU: { src: '/slot-board/photoreal/display/cpu.png', x: 31.2, y: 31.7, w: 15, mount: 'drop', z: 3 },
-  STORAGE: { src: '/slot-board/photoreal/display/ssd.png', x: 49.6, y: 48.9, w: 15, mount: 'drop', z: 3 },
-  RAM: { src: '/slot-board/fucking-hd/comram.png', x: 52.9, y: 29.8, w: 13.75, mount: 'drop', z: 4 },
-  PSU: { src: '/slot-board/photoreal/display/psu.png', x: 66.6, y: 61.3, w: 20, mount: 'slide', z: 4 },
-  GPU: { src: '/slot-board/fucking-hd/comgpu.png', x: 29.7, y: 48.9, w: 22.5, mount: 'drop', z: 5 },
-  COOLER: { src: '/slot-board/photoreal/display/cooler.png', x: 30.6, y: 25, w: 16.25, mount: 'drop', z: 6 }
+  CASE: { src: '/slot-board/photoreal/display/case.png', x: 69, y: 30, w: 20, h: 35.5, mount: 'fade', z: 1 },
+  MOTHERBOARD: { src: '/slot-board/photoreal/iso/motherboard-detailed.png', x: 15, y: 26.2, w: 57.5, h: 70.7, mount: 'fade', z: 2 },
+  CPU: { src: '/slot-board/photoreal/display/cpu.png', x: 31.2, y: 31.7, w: 15, h: 19, mount: 'drop', z: 3 },
+  STORAGE: { src: '/slot-board/photoreal/display/ssd.png', x: 49.6, y: 48.9, w: 15, h: 17.3, mount: 'drop', z: 3 },
+  RAM: { src: '/slot-board/photoreal/iso/ram-detailed.png', x: 52.9, y: 29.8, w: 13.75, h: 14.3, mount: 'drop', z: 4 },
+  PSU: { src: '/slot-board/photoreal/display/psu.png', x: 66.6, y: 61.3, w: 20, h: 28.6, mount: 'slide', z: 4 },
+  GPU: { src: '/slot-board/photoreal/display/gpu-pcie-perspective.png', x: 29.7, y: 48.9, w: 22.5, h: 26.2, mount: 'drop', z: 5 },
+  COOLER: { src: '/slot-board/photoreal/display/cooler.png', x: 30.6, y: 25, w: 16.25, h: 26.3, mount: 'drop', z: 6 }
 };
 
-export const SLOT_BOARD_MOUNT_CATEGORIES: PartCategory[] = ['GPU', 'RAM'];
+export const SLOT_BOARD_MOUNT_CATEGORIES: PartCategory[] = ['CPU', 'MOTHERBOARD', 'RAM', 'GPU', 'STORAGE', 'PSU', 'CASE', 'COOLER'];
+
+const DEFAULT_PART_MOUNTS = SLOT_BOARD_MOUNT_CATEGORIES.reduce((result, category) => {
+  const art = SLOT_ISO_ART[category];
+  result[category] = {
+    part: {
+      x: art.x,
+      y: art.y,
+      w: art.w,
+      h: art.h,
+      rotationZ: 0,
+      tiltX: 0,
+      tiltY: 0
+    },
+    zone: {
+      x: art.x,
+      y: art.y,
+      w: art.w,
+      h: art.h,
+      points: rectangleMountPoints(art.x, art.y, art.w, art.h)
+    }
+  };
+  return result;
+}, {} as SlotBoardMounts);
 
 export const SLOT_BOARD_DEFAULT_MOUNTS: SlotBoardMounts = {
+  ...DEFAULT_PART_MOUNTS,
   GPU: {
-    part: { x: SLOT_ISO_ART.GPU.x, y: SLOT_ISO_ART.GPU.y, w: SLOT_ISO_ART.GPU.w },
+    part: { x: SLOT_ISO_ART.GPU.x, y: SLOT_ISO_ART.GPU.y, w: SLOT_ISO_ART.GPU.w, h: SLOT_ISO_ART.GPU.h, rotationZ: 0, tiltX: 0, tiltY: 0 },
     zone: { x: 28, y: 48, w: 26, h: 13, points: rectangleMountPoints(28, 48, 26, 13) }
   },
   RAM: {
-    part: { x: SLOT_ISO_ART.RAM.x, y: SLOT_ISO_ART.RAM.y, w: SLOT_ISO_ART.RAM.w },
+    part: { x: SLOT_ISO_ART.RAM.x, y: SLOT_ISO_ART.RAM.y, w: SLOT_ISO_ART.RAM.w, h: SLOT_ISO_ART.RAM.h, rotationZ: 0, tiltX: 0, tiltY: 0 },
     zone: mountZoneFromSlots([
       mountSlotFromPoints(1, [
         { x: 52.2, y: 31.0 },
@@ -333,8 +366,17 @@ export function slotIsoArtFor(category: PartCategory, mounts?: SlotBoardMounts):
   if (!mount) {
     return base;
   }
-  const part = clampSlotBoardMountPart(mount.part);
-  return { ...base, x: part.x, y: part.y, w: part.w };
+  const part = clampSlotBoardMountPart(mount.part, category);
+  return {
+    ...base,
+    x: part.x,
+    y: part.y,
+    w: part.w,
+    h: part.h ?? base.h,
+    rotationZ: part.rotationZ,
+    tiltX: part.tiltX,
+    tiltY: part.tiltY
+  };
 }
 
 export function slotMountZoneFor(category: PartCategory, mounts?: SlotBoardMounts): SlotBoardMountZone | undefined {
@@ -344,17 +386,23 @@ export function slotMountZoneFor(category: PartCategory, mounts?: SlotBoardMount
 
 export function clampSlotBoardMount(mount: SlotBoardMount, category?: PartCategory): SlotBoardMount {
   return {
-    part: clampSlotBoardMountPart(mount.part),
+    part: clampSlotBoardMountPart(mount.part, category),
     zone: clampSlotBoardMountZone(mount.zone, category)
   };
 }
 
-export function clampSlotBoardMountPart(part: SlotBoardMountPart): SlotBoardMountPart {
+export function clampSlotBoardMountPart(part: SlotBoardMountPart, category?: PartCategory): SlotBoardMountPart {
   const w = roundMount(clamp(part.w, 1, 100));
+  const defaultHeight = category ? SLOT_ISO_ART[category].h : Math.max(1, w * 0.75);
+  const h = roundMount(clamp(Number.isFinite(Number(part.h)) ? Number(part.h) : defaultHeight, 1, 100));
   return {
     x: roundMount(clamp(part.x, 0, 100 - w)),
-    y: roundMount(clamp(part.y, 0, 100)),
-    w
+    y: roundMount(clamp(part.y, 0, 100 - h)),
+    w,
+    h,
+    rotationZ: roundMount(clamp(Number(part.rotationZ ?? 0), -180, 180)),
+    tiltX: roundMount(clamp(Number(part.tiltX ?? 0), -30, 30)),
+    tiltY: roundMount(clamp(Number(part.tiltY ?? 0), -30, 30))
   };
 }
 
@@ -386,8 +434,10 @@ function isSlotBoardMountPart(value: unknown): value is SlotBoardMountPart {
   if (!value || typeof value !== 'object') {
     return false;
   }
-  const candidate = value as { x?: unknown; y?: unknown; w?: unknown };
-  return [candidate.x, candidate.y, candidate.w].every((entry) => Number.isFinite(Number(entry)));
+  const candidate = value as { x?: unknown; y?: unknown; w?: unknown; h?: unknown; rotationZ?: unknown; tiltX?: unknown; tiltY?: unknown };
+  return [candidate.x, candidate.y, candidate.w].every((entry) => Number.isFinite(Number(entry)))
+    && [candidate.h, candidate.rotationZ, candidate.tiltX, candidate.tiltY]
+      .every((entry) => entry === undefined || Number.isFinite(Number(entry)));
 }
 
 function isSlotBoardMountZone(value: unknown): value is SlotBoardMountZone {

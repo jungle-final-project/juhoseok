@@ -4678,6 +4678,10 @@ components:
                 x: 29.7
                 y: 48.9
                 w: 22.5
+                h: 20
+                rotationZ: 0
+                tiltX: 0
+                tiltY: 0
               zone:
                 x: 28
                 y: 48
@@ -4693,6 +4697,10 @@ components:
                 x: 52.9
                 y: 29.8
                 w: 13.75
+                h: 14.3
+                rotationZ: 0
+                tiltX: 0
+                tiltY: 0
               zone:
                 x: 52.2
                 y: 29.5
@@ -4813,6 +4821,7 @@ components:
     BuildGraphLayoutMountPartDto:
       type: object
       required: [x, y, w]
+      description: "3D 부품 이미지의 위치, 독립 크기와 2.5D 방향. h와 각도 필드는 이전 저장 데이터 호환을 위해 optional이며, 누락 시 클라이언트가 기본 이미지 비율과 0도로 보정한다."
       properties:
         x:
           type: number
@@ -4825,7 +4834,28 @@ components:
         w:
           type: number
           minimum: 0
+          exclusiveMinimum: true
           maximum: 100
+        h:
+          type: number
+          minimum: 0
+          exclusiveMinimum: true
+          maximum: 100
+        rotationZ:
+          type: number
+          minimum: -180
+          maximum: 180
+          default: 0
+        tiltX:
+          type: number
+          minimum: -30
+          maximum: 30
+          default: 0
+        tiltY:
+          type: number
+          minimum: -30
+          maximum: 30
+          default: 0
     BuildGraphLayoutMountZoneDto:
       type: object
       required: [x, y, w, h]

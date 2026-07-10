@@ -20,7 +20,8 @@ import {
   slotOrderNumber,
   type SlotBoardMounts,
   type SlotConfig,
-  type SlotEdgeConfig
+  type SlotEdgeConfig,
+  type SlotIsoArt
 } from './slotBoardConfig';
 
 export type SlotBoardVisualMode = 'motherboard' | 'isometric';
@@ -389,9 +390,9 @@ function IsometricSlotBoardBody({
         onProblemOpen={openProblemDetail}
       />
       <IsoMountZones
-        items={items}
         selectedCategory={selectedCategory}
         hoveredCategory={hoveredCategory}
+        nextCategory={nextCategory}
         mounts={mounts}
       />
       <IsoCardConnector
@@ -756,7 +757,7 @@ function IsoPart({
       data-spotlight={isSpotlighted ? 'true' : 'false'}
       data-selected={isSelected ? 'true' : 'false'}
       className="iso-part pointer-events-auto absolute cursor-pointer"
-      style={{ left: `${iso.x}%`, top: `${iso.y}%`, width: `${iso.w}%`, zIndex: iso.z, ['--iso-z' as string]: iso.z }}
+      style={{ left: `${iso.x}%`, top: `${iso.y}%`, width: `${iso.w}%`, height: `${iso.h}%`, zIndex: iso.z, ['--iso-z' as string]: iso.z }}
       onMouseEnter={() => onHoverChange(slot.category)}
       onMouseLeave={() => onHoverChange(null)}
       onClick={(event) => {
@@ -765,7 +766,17 @@ function IsoPart({
       }}
     >
       <div className="iso-part-shadow absolute inset-x-[14%] bottom-[4%] h-[14%] rounded-[50%] bg-slate-900/20 blur-[5px]" />
-      <img src={iso.src} alt="" className={`iso-part-img relative w-full iso-part-img--${iso.mount}`} />
+      <span
+        data-testid={`iso-part-transform-${slot.category}`}
+        className="iso-part-transform relative block h-full w-full"
+        style={{
+          ['--rotation-z' as string]: `${iso.rotationZ ?? 0}deg`,
+          ['--tilt-x' as string]: `${iso.tiltX ?? 0}deg`,
+          ['--tilt-y' as string]: `${iso.tiltY ?? 0}deg`
+        }}
+      >
+        <img src={iso.src} alt="" className={`iso-part-img relative h-full w-full object-fill iso-part-img--${iso.mount}`} />
+      </span>
       <span aria-hidden="true" className={`iso-part-impact iso-part-impact--${iso.mount}`} />
       {problemDetail ? (
         <button
@@ -792,21 +803,20 @@ function IsoPart({
 }
 
 function IsoMountZones({
-  items,
   selectedCategory,
   hoveredCategory,
+  nextCategory,
   mounts
 }: {
-  items: QuoteDraftItem[];
   selectedCategory: PartCategory | null;
   hoveredCategory: PartCategory | null;
+  nextCategory?: PartCategory | null;
   mounts: SlotBoardMounts;
 }) {
   const zones = SLOT_BOARD_MOUNT_CATEGORIES
     .map((category) => {
       const zone = slotMountZoneFor(category, mounts);
-      const hasItem = items.some((item) => item.category === category);
-      const visible = zone && (!hasItem || selectedCategory === category || hoveredCategory === category);
+      const visible = zone && (selectedCategory === category || hoveredCategory === category || nextCategory === category);
       return visible ? { category, zone } : null;
     })
     .filter((entry): entry is { category: PartCategory; zone: NonNullable<ReturnType<typeof slotMountZoneFor>> } => Boolean(entry));
@@ -1363,6 +1373,27 @@ function isFiniteConnectorPoint(point: ConnectorAnchorPoint | undefined): point 
   return Boolean(point) && Number.isFinite(point?.x) && Number.isFinite(point?.y);
 }
 
+function projectIsoPartPoint(point: Point, iso: SlotIsoArt): Point {
+  const center = { x: iso.x + iso.w / 2, y: iso.y + iso.h / 2 };
+  const dx = point.x - center.x;
+  const dy = point.y - center.y;
+  const rotationZ = degreesToRadians(iso.rotationZ ?? 0);
+  const tiltX = degreesToRadians(iso.tiltX ?? 0);
+  const tiltY = degreesToRadians(iso.tiltY ?? 0);
+
+  // CSS rotateZ() rotateX() rotateY()의 오른쪽부터 적용되는 직교 투영과 같은 순서다.
+  const afterY = { x: dx * Math.cos(tiltY), y: dy, z: -dx * Math.sin(tiltY) };
+  const afterX = { x: afterY.x, y: afterY.y * Math.cos(tiltX) - afterY.z * Math.sin(tiltX) };
+  return {
+    x: Number(formatPointNumber(center.x + afterX.x * Math.cos(rotationZ) - afterX.y * Math.sin(rotationZ))),
+    y: Number(formatPointNumber(center.y + afterX.x * Math.sin(rotationZ) + afterX.y * Math.cos(rotationZ)))
+  };
+}
+
+function degreesToRadians(value: number) {
+  return value * Math.PI / 180;
+}
+
 // 선택된 카드에서 대응하는 3D 부품 글리프까지 잇는 tether 한 줄. 부품↔부품 관계선이 아니라
 // "이 카드가 이 부품"임을 눈으로 잇는 선이라, 선택된 슬롯 하나만 그린다(3D 전용).
 function IsoCardConnector({
@@ -1389,9 +1420,10 @@ function IsoCardConnector({
   const adminAnchor = anchors?.[selectedCategory];
   const adminAnchorValid = Boolean(adminAnchor) && isFiniteConnectorPoint(adminAnchor?.card) && isFiniteConnectorPoint(adminAnchor?.part);
   // 부품 앵커: 글리프 높이는 이미지 비율이라 알 수 없어, 가로 중심 + 폭의 0.35만큼 아래로 잡아 글리프 안쪽에 안착시킨다.
-  const partPoint: Point = adminAnchorValid
+  const basePartPoint: Point = adminAnchorValid
     ? { x: adminAnchor!.part.x, y: adminAnchor!.part.y }
     : { x: iso.x + iso.w / 2, y: iso.y + iso.w * 0.35 };
+  const partPoint = projectIsoPartPoint(basePartPoint, iso);
   const cardBox: Box = { x: cardLayout.x, y: cardLayout.y, w: cardLayout.w, h: cardLayout.h };
   const cardCenter = boxCenter(cardBox);
   const cardAnchor: Point = adminAnchorValid ? { x: adminAnchor!.card.x, y: adminAnchor!.card.y } : boxAnchorToward(cardBox, partPoint);
