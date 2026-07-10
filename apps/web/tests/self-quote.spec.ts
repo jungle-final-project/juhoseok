@@ -494,7 +494,7 @@ test('uses loadable PNG component art for every mounted part in 3D UI', async ({
   const expectedSources = {
     CPU: '/slot-board/photoreal/display/cpu.png',
     MOTHERBOARD: '/slot-board/photoreal/iso/motherboard-detailed.png',
-    RAM: '/slot-board/fucking-hd/comram.png',
+    RAM: '/slot-board/photoreal/iso/ram-detailed.png',
     GPU: '/slot-board/photoreal/display/gpu-pcie-perspective.png',
     STORAGE: '/slot-board/photoreal/display/ssd.png',
     PSU: '/slot-board/photoreal/display/psu.png',
@@ -684,14 +684,19 @@ test('highlights the detailed motherboard image when motherboard is selected in 
   await page.getByRole('switch', { name: '3D UI 보기' }).click();
 
   await expect(page.getByTestId('slot-board-motherboard-highlight')).toHaveCount(0);
+  const motherboard = page.getByTestId('iso-part-MOTHERBOARD');
+  const motherboardImage = motherboard.locator('img');
+  await expect(motherboardImage).toHaveAttribute('src', '/slot-board/photoreal/iso/motherboard-detailed.png');
+  await expect(motherboard).toHaveAttribute('data-glowing', 'false');
+  const idleFilter = await motherboardImage.evaluate((element) => getComputedStyle(element).filter);
   await page.getByTestId('slot-MOTHERBOARD').getByRole('button', { name: '메인보드 슬롯 열기' }).click();
 
   await expect(page).toHaveURL('/self-quote?category=MOTHERBOARD');
-  const motherboard = page.getByTestId('iso-part-MOTHERBOARD');
-  await expect(motherboard.locator('img')).toHaveAttribute('src', '/slot-board/photoreal/iso/motherboard-detailed.png');
   await expect(motherboard).toHaveAttribute('data-selected', 'true');
   await expect(motherboard).toHaveAttribute('data-spotlight', 'true');
+  await expect(motherboard).toHaveAttribute('data-glowing', 'true');
   await expect(motherboard).toHaveAttribute('data-dimmed', 'false');
+  await expect.poll(() => motherboardImage.evaluate((element) => getComputedStyle(element).filter)).not.toBe(idleFilter);
   await expect(page.getByTestId('iso-part-CPU')).toHaveAttribute('data-dimmed', 'true');
   await expect(page.getByTestId('iso-part-GPU')).toHaveAttribute('data-dimmed', 'true');
 });
@@ -1474,6 +1479,7 @@ test('shows game FPS reference in the performance panel with game and resolution
 });
 
 test('offers a performance comparison entry point on CPU candidates that prefills the assistant', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   await loginAsUser(page);
   const draft = {
     ...emptyDraft,
@@ -1513,6 +1519,9 @@ test('offers a performance comparison entry point on CPU candidates that prefill
   const compareBtn = page.getByTestId('candidate-perf-compare').first();
   await expect(compareBtn).toBeVisible();
   await expect(compareBtn).toHaveAttribute('aria-label', /현재 라이젠 9600X.*인텔 245K.*성능/);
+  await compareBtn.click();
+  await expect(page.getByTestId('slot-candidate-panel')).toHaveCount(0);
+  await expect(page.getByTestId('ai-chatbot-panel')).toBeVisible();
 });
 
 test('highlights WARN and FAIL slots with edges and blocks purchase on FAIL', async ({ page }) => {
@@ -1870,7 +1879,16 @@ test('opens candidate quick view and wishlists a candidate', async ({ page }) =>
   await firstCard.getByTestId('candidate-quick-view').click();
   const modal = page.getByTestId('part-quick-view');
   await expect(modal).toBeVisible();
+  await expect(modal).toHaveAttribute('aria-modal', 'true');
   await expect(modal.getByRole('heading', { name: '지포스 RTX 5070' })).toBeVisible();
+  await expect(modal.getByRole('button', { name: '빠른보기 닫기' })).toBeFocused();
+
+  // Escape는 최상위 빠른보기만 닫고, 아래 후보 패널은 유지한다.
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('part-quick-view')).toHaveCount(0);
+  await expect(panel).toBeVisible();
+  await firstCard.getByTestId('candidate-quick-view').click();
+  await expect(modal).toBeVisible();
 
   // 모달에서 찜 → 닫으면 카드 하트가 찜 상태로 남는다(로컬 저장).
   await modal.getByTestId('quick-view-wishlist').click();
@@ -2141,6 +2159,576 @@ test('flashes the slot after attaching a part without breaking the flow', async 
   await expect(page.getByTestId('iso-mount-impact-GPU')).toHaveCount(0);
 });
 
+test('mounts with a ghost flight, seat-in coupling and lingering callout in 3D view', async ({ page }) => {
+  await loginAsUser(page);
+  const initialItems = [
+    draftItem('part-cpu-flight', 'CPU', '플라이트 CPU', 420000),
+    draftItem('part-board-flight', 'MOTHERBOARD', '플라이트 메인보드', 250000)
+  ];
+  let draft: unknown = {
+    ...emptyDraft,
+    items: initialItems,
+    totalPrice: 670000,
+    itemCount: 2
+  };
+
+  await page.route('**/api/quote-drafts/current**', async (route) => {
+    if (route.request().method() === 'PUT') {
+      const url = new URL(route.request().url());
+      const partId = url.pathname.split('/').pop() ?? '';
+      const gpuItem = draftItem(partId, 'GPU', '고스트 플라이트 GPU', 100000);
+      draft = {
+        ...emptyDraft,
+        items: [...initialItems, gpuItem],
+        totalPrice: 770000,
+        itemCount: 3
+      };
+    }
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(draft) });
+  });
+  await page.route('**/api/parts**', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        items: [candidatePart('part-gpu-flight', 'GPU', '고스트 플라이트 GPU')],
+        page: 0,
+        size: 20,
+        total: 1
+      })
+    });
+  });
+
+  await page.goto('/self-quote?category=GPU');
+  await page.getByRole('switch', { name: '3D UI 보기' }).click();
+  await expect(page.getByTestId('slot-board')).toHaveAttribute('data-visual-mode', 'isometric');
+
+  await page.getByRole('button', { name: '고스트 플라이트 GPU 담기' }).click();
+
+  const ghost = page.getByTestId('mount-flight-ghost');
+  const gpuPart = page.getByTestId('iso-part-GPU');
+  const gpuCallout = page.getByTestId('iso-mount-callout-GPU');
+  await expect(ghost).toBeVisible();
+  await expect(ghost).toHaveAttribute('aria-hidden', 'true');
+  await expect(gpuPart).toHaveAttribute('data-mounting', 'true');
+  await expect(gpuPart).toHaveAttribute('data-mount-arrival', 'ghost');
+  await expect(gpuPart).toHaveAttribute('data-mount-focus', 'target');
+  await expect(page.getByTestId('iso-part-CPU')).toHaveAttribute('data-mount-focus', 'dimmed');
+  await expect(page.getByTestId('iso-part-MOTHERBOARD')).toHaveAttribute('data-board-react', 'true');
+  await expect(page.getByTestId('iso-mount-zone-GPU')).toHaveAttribute('data-mounting', 'true');
+  await expect(gpuCallout).toBeVisible();
+  await expect(gpuCallout).toHaveAttribute('role', 'status');
+  await expect(gpuCallout).toHaveAttribute('aria-live', 'polite');
+  await expect(gpuCallout).toContainText('GPU 장착 완료');
+
+  await expect(ghost).toHaveCount(0, { timeout: 4500 });
+  await expect(gpuCallout).toHaveCount(0, { timeout: 4500 });
+  await expect(gpuPart).toHaveAttribute('data-mount-focus', 'none');
+});
+
+test('treats the first hydrated draft as the baseline instead of a fresh mount', async ({ page }) => {
+  await loginAsUser(page);
+  await page.addInitScript(() => {
+    localStorage.setItem('buildgraph.selfQuote.slotBoardVisualMode', 'isometric');
+  });
+  const hydratedDraft = {
+    ...emptyDraft,
+    items: [draftItem('part-gpu-hydrated', 'GPU', '저장된 GPU', 100000)],
+    totalPrice: 100000,
+    itemCount: 1
+  };
+
+  await page.route('**/api/build-graphs/resolve', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ ...buildGraphResponse(), nodes: [], edges: [] })
+    });
+  });
+  await page.route('**/api/quote-drafts/current**', async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(hydratedDraft) });
+  });
+  await page.route('**/api/parts**', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items: [], page: 0, size: 20, total: 0 }) });
+  });
+
+  await page.goto('/self-quote');
+
+  const gpuPart = page.getByTestId('iso-part-GPU');
+  await expect(gpuPart).toBeVisible();
+  await expect(page.getByTestId('iso-mount-callout-GPU')).toHaveCount(0);
+  await expect(page.getByTestId('slot-board-motherboard-art')).toHaveAttribute('data-board-react', 'false');
+  await expect(gpuPart).toHaveAttribute('data-mounting', 'false');
+  await expect(page.getByTestId('iso-part-chip-GPU')).toHaveAttribute('data-status', 'PASS');
+});
+
+test('waits for the initial refetch before baselining a cached draft on re-entry', async ({ page }) => {
+  await loginAsUser(page);
+  await page.addInitScript(() => {
+    localStorage.setItem('buildgraph.selfQuote.slotBoardVisualMode', 'isometric');
+  });
+  const firstItem = draftItem('part-gpu-cache-first', 'GPU', '캐시된 GPU', 100000);
+  const refreshedItem = draftItem('part-gpu-cache-refreshed', 'GPU', '서버 갱신 GPU', 120000);
+  let serverDraft: unknown = { ...emptyDraft, items: [firstItem], totalPrice: 100000, itemCount: 1 };
+  let delayNextGet = false;
+
+  await page.route('**/api/quote-drafts/current**', async (route) => {
+    if (delayNextGet) {
+      delayNextGet = false;
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(serverDraft) });
+  });
+  await page.route('**/api/parts**', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items: [], page: 0, size: 20, total: 0 }) });
+  });
+
+  await page.goto('/self-quote');
+  await expect(page.getByTestId('checklist-GPU')).toContainText('캐시된 GPU');
+  await page.getByRole('link', { name: '전체 부품', exact: true }).click();
+  await expect(page).toHaveURL('/parts');
+
+  serverDraft = { ...emptyDraft, items: [refreshedItem], totalPrice: 120000, itemCount: 1 };
+  delayNextGet = true;
+  await page.getByRole('link', { name: '셀프 견적', exact: true }).click();
+
+  await expect(page.getByTestId('checklist-GPU')).toContainText('서버 갱신 GPU');
+  await page.waitForTimeout(150);
+  await expect(page.getByTestId('iso-mount-callout-GPU')).toHaveCount(0);
+  await expect(page.getByTestId('iso-part-GPU')).toHaveAttribute('data-mounting', 'false');
+  await expect(page.getByTestId('slot-board-motherboard-art')).toHaveAttribute('data-board-react', 'false');
+});
+
+test('keeps a flight waiting when a stale same-category draft does not contain the requested part', async ({ page }) => {
+  await loginAsUser(page);
+  const original = draftItem('part-gpu-original', 'GPU', '기존 GPU', 100000);
+  const initialDraft = { ...emptyDraft, items: [original], totalPrice: 100000, itemCount: 1 };
+  const stale = draftItem('part-gpu-stale', 'GPU', '중간 응답 GPU', 110000);
+  const staleDraft = { ...emptyDraft, items: [stale], totalPrice: 110000, itemCount: 1 };
+  const requested = draftItem('part-gpu-requested', 'GPU', '요청한 GPU', 120000);
+  const requestedDraft = { ...emptyDraft, items: [requested], totalPrice: 120000, itemCount: 1 };
+  let putSeen = false;
+
+  await page.route('**/api/quote-drafts/current**', async (route) => {
+    if (route.request().method() === 'PUT') {
+      putSeen = true;
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(requestedDraft) });
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(putSeen ? staleDraft : initialDraft)
+    });
+  });
+  await page.route('**/api/parts**', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        items: [candidatePart('part-gpu-requested', 'GPU', '요청한 GPU')],
+        page: 0,
+        size: 20,
+        total: 1
+      })
+    });
+  });
+
+  await page.goto('/self-quote?category=GPU');
+  await page.getByRole('switch', { name: '3D UI 보기' }).click();
+  await page.getByRole('button', { name: '요청한 GPU 교체' }).click();
+  await expect(page.getByTestId('checklist-GPU')).toContainText('중간 응답 GPU');
+  await page.waitForTimeout(850);
+
+  await expect(page.getByTestId('iso-part-GPU')).toHaveAttribute('data-mount-arrival', 'none');
+  await expect(page.getByTestId('iso-mount-callout-GPU')).toHaveCount(0);
+  await expect(page.getByTestId('mount-flight-ghost')).toHaveAttribute('data-phase', 'holding');
+});
+
+test('cancels a latched arrival when the requested part disappears before landing', async ({ page }) => {
+  await loginAsUser(page);
+  let draft: unknown = emptyDraft;
+
+  await page.route('**/api/quote-drafts/current**', async (route) => {
+    const method = route.request().method();
+    if (method === 'PUT') {
+      const item = draftItem('part-gpu-removed-before-land', 'GPU', '착지 전 제거 GPU', 100000);
+      draft = { ...emptyDraft, items: [item], totalPrice: 100000, itemCount: 1 };
+    } else if (method === 'DELETE') {
+      draft = emptyDraft;
+    }
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(draft) });
+  });
+  await page.route('**/api/parts**', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        items: [candidatePart('part-gpu-removed-before-land', 'GPU', '착지 전 제거 GPU')],
+        page: 0,
+        size: 20,
+        total: 1
+      })
+    });
+  });
+
+  await page.goto('/self-quote?category=GPU');
+  await page.getByRole('switch', { name: '3D UI 보기' }).click();
+  await page.getByRole('button', { name: '착지 전 제거 GPU 담기' }).click();
+  const removeButton = page.getByTestId('slot-candidate-panel').getByRole('button', { name: '착지 전 제거 GPU 견적에서 제거' });
+  await expect(removeButton).toBeVisible();
+  await page.waitForTimeout(100);
+  await removeButton.click();
+  await expect(page.getByTestId('checklist-GPU')).toContainText('비어 있음');
+  await page.waitForTimeout(700);
+
+  await expect(page.getByTestId('mount-flight-ghost')).toHaveCount(0);
+  await expect(page.getByTestId('iso-part-GPU')).toHaveCount(0);
+  await expect(page.getByTestId('iso-mount-callout-GPU')).toHaveCount(0, { timeout: 200 });
+});
+
+test('restarts same-category feedback for a quantity increase during flight settling', async ({ page }) => {
+  await loginAsUser(page);
+  let ramQuantity = 1;
+  let addedSecondRam = false;
+  const currentRam = () => draftItem('part-ram-settling-a', 'RAM', '정착 중 기존 RAM', 90000, ramQuantity);
+  const secondRam = draftItem('part-ram-settling-b', 'RAM', '정착 중 추가 RAM', 95000);
+  const currentDraft = () => {
+    const items = addedSecondRam ? [currentRam(), secondRam] : [currentRam()];
+    return {
+      ...emptyDraft,
+      items,
+      totalPrice: items.reduce((sum, item) => sum + item.lineTotal, 0),
+      itemCount: items.reduce((sum, item) => sum + item.quantity, 0)
+    };
+  };
+
+  await page.route('**/api/quote-drafts/current**', async (route) => {
+    if (route.request().method() === 'PUT') {
+      addedSecondRam = true;
+    } else if (route.request().method() === 'PATCH') {
+      ramQuantity = 2;
+    }
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(currentDraft()) });
+  });
+  await page.route('**/api/parts**', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        items: [candidatePart('part-ram-settling-b', 'RAM', '정착 중 추가 RAM')],
+        page: 0,
+        size: 20,
+        total: 1
+      })
+    });
+  });
+
+  await page.goto('/self-quote?category=RAM');
+  await page.getByRole('switch', { name: '3D UI 보기' }).click();
+  await page.getByRole('button', { name: '정착 중 추가 RAM 담기' }).click();
+  const callout = page.getByTestId('iso-mount-callout-RAM');
+  await expect(callout).toBeVisible();
+  await callout.evaluate((element) => {
+    element.setAttribute('data-test-instance', 'first');
+  });
+
+  await page.getByRole('button', { name: '정착 중 기존 RAM 수량 증가' }).click();
+
+  await expect(page.getByTestId('slot-RAM').locator('[data-mini-slot-filled="true"]')).toHaveCount(3);
+  await expect(callout).not.toHaveAttribute('data-test-instance', 'first', { timeout: 1200 });
+});
+
+test('refetches the draft when a replace partially succeeds before the delete fails', async ({ page }) => {
+  await loginAsUser(page);
+  const original = draftItem('part-cpu-replace-old', 'CPU', '기존 교체 CPU', 200000);
+  const replacement = draftItem('part-cpu-replace-new', 'CPU', '새 교체 CPU', 300000);
+  let serverDraft: unknown = { ...emptyDraft, items: [original], totalPrice: 200000, itemCount: 1 };
+  let getCount = 0;
+
+  await page.route('**/api/quote-drafts/current**', async (route) => {
+    const method = route.request().method();
+    if (method === 'PUT') {
+      serverDraft = { ...emptyDraft, items: [original, replacement], totalPrice: 500000, itemCount: 2 };
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(serverDraft) });
+      return;
+    }
+    if (method === 'DELETE') {
+      await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: 'delete failed' }) });
+      return;
+    }
+    getCount += 1;
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(serverDraft) });
+  });
+  await page.route('**/api/parts**', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        items: [candidatePart('part-cpu-replace-new', 'CPU', '새 교체 CPU')],
+        page: 0,
+        size: 20,
+        total: 1
+      })
+    });
+  });
+
+  await page.goto('/self-quote?category=CPU');
+  await expect(page.getByTestId('quote-items-table')).toContainText('기존 교체 CPU');
+  const baselineGetCount = getCount;
+  await page.getByRole('button', { name: '새 교체 CPU 교체' }).click();
+
+  await expect.poll(() => getCount).toBeGreaterThan(baselineGetCount);
+  await expect(page.getByTestId('quote-items-table')).toContainText('새 교체 CPU');
+});
+
+test('shows always-on category chips with status dots on mounted 3D parts', async ({ page }) => {
+  await loginAsUser(page);
+  let draft: unknown = fullDraft;
+
+  await page.route('**/api/build-graphs/resolve', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(problemGraphResponse()) });
+  });
+  await page.route('**/api/quote-drafts/current**', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(draft) });
+  });
+  await page.route('**/api/parts**', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items: [], page: 0, size: 20, total: 0 }) });
+  });
+
+  await page.goto('/self-quote');
+  await page.getByRole('switch', { name: '3D UI 보기' }).click();
+
+  const chips = page.locator('[data-testid^="iso-part-chip-"]');
+  const cpuChip = page.getByTestId('iso-part-chip-CPU');
+  const gpuChip = page.getByTestId('iso-part-chip-GPU');
+  const psuChip = page.getByTestId('iso-part-chip-PSU');
+  await expect(chips).toHaveCount(new Set(fullDraftItems.map((item) => item.category)).size);
+  await expect(cpuChip).toBeVisible();
+  await expect(cpuChip).toHaveAttribute('data-status', 'PASS');
+  await expect(cpuChip).toContainText('CPU');
+  await expect(gpuChip).toBeVisible();
+  await expect(gpuChip).toHaveAttribute('data-status', 'FAIL');
+  await expect(gpuChip).toContainText('GPU');
+  await expect(psuChip).toBeVisible();
+  await expect(psuChip).toHaveAttribute('data-status', 'WARN');
+
+  await page.getByRole('switch', { name: '보드 정보 표시' }).click();
+  await expect(gpuChip).toBeVisible();
+  await expect(psuChip).toBeVisible();
+
+  draft = emptyDraft;
+  await page.reload();
+  await expect(page.getByTestId('slot-board')).toHaveAttribute('data-visual-mode', 'isometric');
+  await expect(chips).toHaveCount(0);
+});
+
+test('keeps mount feedback static under reduced motion without a ghost', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await loginAsUser(page);
+  const initialItems = [
+    draftItem('part-cpu-reduced-flight', 'CPU', '모션 감소 CPU', 420000),
+    draftItem('part-board-reduced-flight', 'MOTHERBOARD', '모션 감소 메인보드', 250000)
+  ];
+  let draft: unknown = {
+    ...emptyDraft,
+    items: initialItems,
+    totalPrice: 670000,
+    itemCount: 2
+  };
+
+  await page.route('**/api/quote-drafts/current**', async (route) => {
+    if (route.request().method() === 'PUT') {
+      const gpuItem = draftItem('part-gpu-reduced-flight', 'GPU', '정적 피드백 GPU', 100000);
+      draft = {
+        ...emptyDraft,
+        items: [...initialItems, gpuItem],
+        totalPrice: 770000,
+        itemCount: 3
+      };
+    }
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(draft) });
+  });
+  await page.route('**/api/parts**', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        items: [candidatePart('part-gpu-reduced-flight', 'GPU', '정적 피드백 GPU')],
+        page: 0,
+        size: 20,
+        total: 1
+      })
+    });
+  });
+
+  await page.goto('/self-quote?category=GPU');
+  await page.getByRole('switch', { name: '3D UI 보기' }).click();
+  await page.getByRole('button', { name: '정적 피드백 GPU 담기' }).click();
+
+  const gpuCallout = page.getByTestId('iso-mount-callout-GPU');
+  await expect(page.getByTestId('iso-part-GPU')).toBeVisible();
+  await expect(page.getByTestId('mount-flight-ghost')).toHaveCount(0);
+  await expect(gpuCallout).toBeVisible();
+  await expect(gpuCallout).toContainText('GPU 장착 완료');
+  await expect(gpuCallout).toHaveCount(0, { timeout: 4500 });
+});
+
+test('stops an active ghost without an exit animation when reduced motion turns on', async ({ page }) => {
+  await loginAsUser(page);
+  const initialItems = [
+    draftItem('part-cpu-live-reduced', 'CPU', '실시간 모션 CPU', 420000),
+    draftItem('part-board-live-reduced', 'MOTHERBOARD', '실시간 모션 메인보드', 250000)
+  ];
+  let draft: unknown = { ...emptyDraft, items: initialItems, totalPrice: 670000, itemCount: 2 };
+
+  await page.route('**/api/quote-drafts/current**', async (route) => {
+    if (route.request().method() === 'PUT') {
+      await new Promise((resolve) => setTimeout(resolve, 800));
+      const gpuItem = draftItem('part-gpu-live-reduced', 'GPU', '실시간 모션 GPU', 100000);
+      draft = { ...emptyDraft, items: [...initialItems, gpuItem], totalPrice: 770000, itemCount: 3 };
+    }
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(draft) });
+  });
+  await page.route('**/api/parts**', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        items: [candidatePart('part-gpu-live-reduced', 'GPU', '실시간 모션 GPU')],
+        page: 0,
+        size: 20,
+        total: 1
+      })
+    });
+  });
+
+  await page.goto('/self-quote?category=GPU');
+  await page.getByRole('switch', { name: '3D UI 보기' }).click();
+  await page.evaluate(() => {
+    const originalAnimate = HTMLElement.prototype.animate;
+    const trackedWindow = window as Window & { mountAnimationCalls?: number };
+    trackedWindow.mountAnimationCalls = 0;
+    HTMLElement.prototype.animate = function (...args) {
+      trackedWindow.mountAnimationCalls = (trackedWindow.mountAnimationCalls ?? 0) + 1;
+      return originalAnimate.apply(this, args);
+    };
+  });
+  await page.getByRole('button', { name: '실시간 모션 GPU 담기' }).click();
+  await expect(page.getByTestId('mount-flight-ghost')).toBeVisible();
+  const callsBeforeReduction = await page.evaluate(() => (
+    window as Window & { mountAnimationCalls?: number }
+  ).mountAnimationCalls ?? 0);
+
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+
+  await expect(page.getByTestId('mount-flight-ghost')).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => (
+    window as Window & { mountAnimationCalls?: number }
+  ).mountAnimationCalls ?? 0)).toBe(callsBeforeReduction);
+});
+
+test('anchors the ghost at its target when Web Animations API is unavailable', async ({ page }) => {
+  await loginAsUser(page);
+  const initialItems = [
+    draftItem('part-cpu-no-waapi', 'CPU', '폴백 CPU', 420000),
+    draftItem('part-board-no-waapi', 'MOTHERBOARD', '폴백 메인보드', 250000)
+  ];
+  let draft: unknown = {
+    ...emptyDraft,
+    items: initialItems,
+    totalPrice: 670000,
+    itemCount: 2
+  };
+
+  await page.route('**/api/quote-drafts/current**', async (route) => {
+    if (route.request().method() === 'PUT') {
+      const gpuItem = draftItem('part-gpu-no-waapi', 'GPU', '폴백 GPU', 100000);
+      draft = { ...emptyDraft, items: [...initialItems, gpuItem], totalPrice: 770000, itemCount: 3 };
+    }
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(draft) });
+  });
+  await page.route('**/api/parts**', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        items: [candidatePart('part-gpu-no-waapi', 'GPU', '폴백 GPU')],
+        page: 0,
+        size: 20,
+        total: 1
+      })
+    });
+  });
+
+  await page.goto('/self-quote?category=GPU');
+  await page.getByRole('switch', { name: '3D UI 보기' }).click();
+  await page.evaluate(() => {
+    Object.defineProperty(HTMLElement.prototype, 'animate', {
+      configurable: true,
+      value: undefined
+    });
+  });
+  await page.getByRole('button', { name: '폴백 GPU 담기' }).click();
+
+  const ghost = page.getByTestId('mount-flight-ghost');
+  await expect(ghost).toBeVisible();
+  await expect.poll(() => ghost.evaluate((element) => element.style.transform)).toContain('translate3d(');
+  await expect.poll(() => ghost.evaluate((element) => getComputedStyle(element).transform)).not.toBe('none');
+  await expect(page.getByTestId('iso-mount-callout-GPU')).toBeVisible();
+  await expect(ghost).toHaveCount(0, { timeout: 3000 });
+});
+
+test('clears the ghost quietly when the server rejects the add', async ({ page }) => {
+  await loginAsUser(page);
+  const initialItems = [
+    draftItem('part-cpu-rejected-flight', 'CPU', '거절 테스트 CPU', 420000),
+    draftItem('part-board-rejected-flight', 'MOTHERBOARD', '거절 테스트 메인보드', 250000)
+  ];
+  const draft = {
+    ...emptyDraft,
+    items: initialItems,
+    totalPrice: 670000,
+    itemCount: 2
+  };
+
+  await page.route('**/api/quote-drafts/current**', async (route) => {
+    if (route.request().method() === 'PUT') {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      await route.fulfill({
+        status: 500,
+        contentType: 'application/json',
+        body: JSON.stringify({ message: 'candidate add rejected' })
+      });
+      return;
+    }
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(draft) });
+  });
+  await page.route('**/api/parts**', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        items: [candidatePart('part-gpu-rejected-flight', 'GPU', '거절되는 GPU')],
+        page: 0,
+        size: 20,
+        total: 1
+      })
+    });
+  });
+
+  await page.goto('/self-quote?category=GPU');
+  await page.getByRole('switch', { name: '3D UI 보기' }).click();
+  await page.getByRole('button', { name: '거절되는 GPU 담기' }).click();
+
+  const ghost = page.getByTestId('mount-flight-ghost');
+  await expect(ghost).toBeVisible();
+  await expect(ghost).toHaveCount(0, { timeout: 3000 });
+  await expect(page.getByTestId('iso-part-GPU')).toHaveCount(0);
+  await expect(page.getByTestId('iso-mount-callout-GPU')).toHaveCount(0);
+});
+
 test('keeps attach and remove flows working with reduced motion', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await loginAsUser(page);
@@ -2378,10 +2966,52 @@ test('keeps the slot board usable on mobile width with a bottom sheet panel', as
   await page.getByRole('button', { name: 'GPU 슬롯 열기' }).click();
   const panel = page.getByTestId('slot-candidate-panel');
   await expect(panel).toBeVisible();
+  await expect(panel).toHaveAttribute('aria-modal', 'true');
+  await expect(panel.getByRole('button', { name: '후보 패널 닫기' })).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect.poll(() => panel.evaluate((element) => element.contains(document.activeElement))).toBe(true);
   await expect(panel.getByText('모바일 후보 GPU')).toBeVisible();
 
   const hasBodyOverflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
   expect(hasBodyOverflow).toBe(false);
+});
+
+test('confirms a mobile candidate add with transient text and an announced installed state', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await loginAsUser(page);
+  let draft: unknown = emptyDraft;
+
+  await page.route('**/api/quote-drafts/current**', async (route) => {
+    if (route.request().method() === 'PUT') {
+      const item = draftItem('part-mobile-confirm', 'GPU', '모바일 확인 GPU', 100000);
+      draft = { ...emptyDraft, items: [item], totalPrice: 100000, itemCount: 1 };
+    }
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(draft) });
+  });
+  await page.route('**/api/parts**', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        items: [candidatePart('part-mobile-confirm', 'GPU', '모바일 확인 GPU')],
+        page: 0,
+        size: 20,
+        total: 1
+      })
+    });
+  });
+
+  await page.goto('/self-quote?category=GPU');
+  const action = page.getByRole('button', { name: '모바일 확인 GPU 담기' });
+  await action.click();
+
+  const selectedAction = page.getByRole('button', { name: '모바일 확인 GPU 장착됨' });
+  await expect(selectedAction).toContainText('✓ 담김');
+  await expect(selectedAction).toHaveAttribute('aria-label', '모바일 확인 GPU 장착됨');
+  await expect(selectedAction).toHaveAttribute('aria-pressed', 'true');
+  await expect(selectedAction).toHaveClass(/text-slate-700/);
+  await expect(page.getByTestId('candidate-mount-status')).toHaveText('모바일 확인 GPU 장착 완료');
+  await expect(selectedAction).toContainText('장착됨', { timeout: 3000 });
 });
 
 test('opens checkout from self quote purchase CTA without using the build result route', async ({ page }) => {

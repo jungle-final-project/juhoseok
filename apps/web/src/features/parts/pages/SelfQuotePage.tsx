@@ -27,6 +27,11 @@ import { withObjectParticle } from '../components/slot-board/koreanParticle';
 import { QuoteComparePanel } from '../components/slot-board/QuoteComparePanel';
 import { QuotePerformancePanel } from '../components/slot-board/QuotePerformancePanel';
 import { UpgradeAdvisorPanel } from '../components/slot-board/UpgradeAdvisorPanel';
+import {
+  MountFlightLayer,
+  useMountFlight,
+  type MountFlightOrigin
+} from '../components/slot-board/MountFlightLayer';
 import { SlotBoard, type SlotBoardVisualMode } from '../components/slot-board/SlotBoard';
 import { SlotCandidatePanel } from '../components/slot-board/SlotCandidatePanel';
 import { SlotStatusBar } from '../components/slot-board/SlotStatusBar';
@@ -80,46 +85,37 @@ function SelfQuoteSlotBoardPage() {
   const hasToken = Boolean(getToken());
   const loginHref = `/login?redirect=${encodeURIComponent(`${location.pathname}${location.search}`)}`;
 
-  const { data: quoteDraft, isError: isQuoteDraftError, isLoading: isQuoteDraftLoading } = useQuery({
+  const {
+    data: quoteDraft,
+    isError: isQuoteDraftError,
+    isFetching: isQuoteDraftFetching,
+    isLoading: isQuoteDraftLoading
+  } = useQuery({
     queryKey: ['quote-draft', 'current'],
     queryFn: getCurrentQuoteDraft,
     enabled: hasToken
   });
-  const invalidateQuoteDraft = () => {
-    void queryClient.invalidateQueries({ queryKey: ['quote-draft', 'current'] });
-    // 담기(ADD) 평가는 현재 구성에 직접 의존하므로 드래프트가 바뀌면 후보 목록도 재평가한다.
-    void queryClient.invalidateQueries({ queryKey: ['parts', 'slot-candidates'] });
-  };
-  const addMutation = useMutation({
-    mutationFn: ({ partId, quantity }: { partId: string; quantity: number }) => putQuoteDraftItem(partId, quantity),
-    onSuccess: invalidateQuoteDraft
-  });
-  const deleteMutation = useMutation({
-    mutationFn: (partId: string) => deleteQuoteDraftItem(partId),
-    onSuccess: invalidateQuoteDraft
-  });
-  const quantityMutation = useMutation({
-    mutationFn: ({ partId, quantity }: { partId: string; quantity: number }) => patchQuoteDraftItem(partId, quantity),
-    onSuccess: invalidateQuoteDraft
-  });
-  const replaceMutation = useMutation({
-    mutationFn: async ({ removePartId, partId }: { removePartId: string; partId: string }) => {
-      await putQuoteDraftItem(partId, 1);
-      return deleteQuoteDraftItem(removePartId);
-    },
-    onSuccess: invalidateQuoteDraft
-  });
-  const saveQuoteMutation = useMutation({
-    mutationFn: (draft: QuoteDraft) => saveBuildFromChat({
-      sourceBuildId: selfQuoteBuildId(draft),
-      lastUserMessage: '셀프 견적에서 저장',
-      build: quoteDraftToRecommendedBuild(draft)
-    }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['build-history'] })
-  });
-
+  const [initialDraftHydrated, setInitialDraftHydrated] = useState(false);
   const draftItems = quoteDraft?.items ?? [];
   const selectedTotal = quoteDraft?.totalPrice ?? 0;
+
+  const invalidateQuoteDraft = async () => {
+    // 담기(ADD) 평가는 현재 구성에 직접 의존하므로 드래프트가 바뀌면 후보 목록도 재평가한다.
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['quote-draft', 'current'] }),
+      queryClient.invalidateQueries({ queryKey: ['parts', 'slot-candidates'] })
+    ]);
+  };
+
+  useEffect(() => {
+    if (!hasToken) {
+      setInitialDraftHydrated(false);
+      return;
+    }
+    if (!initialDraftHydrated && !isQuoteDraftFetching && quoteDraft !== undefined) {
+      setInitialDraftHydrated(true);
+    }
+  }, [hasToken, initialDraftHydrated, isQuoteDraftFetching, quoteDraft]);
 
   // 관계선 라벨의 optional source. 실패해도 슬롯 보드와 기본 topology 관계선은 항상 렌더링된다.
   const graphFocus = quoteGraphFocus(selectedCategory);
@@ -142,6 +138,49 @@ function SelfQuoteSlotBoardPage() {
     enabled: hasToken,
     staleTime: 5 * 60 * 1000,
     retry: false
+  });
+
+  const mountFlight = useMountFlight({
+    items: draftItems,
+    enabled: effectiveVisualMode === 'isometric' && initialDraftHydrated,
+    mounts: anchorQuery.data?.mounts
+  });
+
+  const addMutation = useMutation({
+    mutationFn: ({ partId, quantity }: { partId: string; quantity: number; flightId: number | null }) => putQuoteDraftItem(partId, quantity),
+    onSuccess: invalidateQuoteDraft,
+    onError: (_error, variables) => {
+      mountFlight.abort(variables.flightId);
+      return invalidateQuoteDraft();
+    }
+  });
+  const deleteMutation = useMutation({
+    mutationFn: (partId: string) => deleteQuoteDraftItem(partId),
+    onSuccess: invalidateQuoteDraft
+  });
+  const quantityMutation = useMutation({
+    mutationFn: ({ partId, quantity }: { partId: string; quantity: number }) => patchQuoteDraftItem(partId, quantity),
+    onSuccess: invalidateQuoteDraft
+  });
+  const replaceMutation = useMutation({
+    mutationFn: async ({ removePartId, partId }: { removePartId: string; partId: string; flightId: number | null }) => {
+      await putQuoteDraftItem(partId, 1);
+      return deleteQuoteDraftItem(removePartId);
+    },
+    onSuccess: invalidateQuoteDraft,
+    onError: (_error, variables) => {
+      mountFlight.abort(variables.flightId);
+      // PUT 성공 뒤 DELETE가 실패할 수 있으므로 서버의 실제 부분 성공 상태를 다시 읽는다.
+      return invalidateQuoteDraft();
+    }
+  });
+  const saveQuoteMutation = useMutation({
+    mutationFn: (draft: QuoteDraft) => saveBuildFromChat({
+      sourceBuildId: selfQuoteBuildId(draft),
+      lastUserMessage: '셀프 견적에서 저장',
+      build: quoteDraftToRecommendedBuild(draft)
+    }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['build-history'] })
   });
 
   useEffect(() => {
@@ -181,7 +220,7 @@ function SelfQuoteSlotBoardPage() {
       saveSelectedAiBuild(build);
       setAiBuild(readSelectedAiBuild());
       queryClient.setQueryData(['quote-draft', 'current'], appliedDraft);
-      invalidateQuoteDraft();
+      await invalidateQuoteDraft();
     } catch {
       setCompareApplyError('선택한 조합을 견적에 적용하지 못했습니다. 잠시 후 다시 시도해 주세요.');
     } finally {
@@ -209,20 +248,22 @@ function SelfQuoteSlotBoardPage() {
     });
   }, [setSearchParams]);
 
-  const addPart = (part: PartRow) => {
+  const addPart = (part: PartRow, origin?: MountFlightOrigin) => {
     if (!hasToken) {
       navigate(loginHref);
       return;
     }
-    addMutation.mutate({ partId: part.id, quantity: 1 });
+    const flightId = mountFlight.begin(part.category, origin, part.id);
+    addMutation.mutate({ partId: part.id, quantity: 1, flightId });
   };
 
-  const replacePart = (removePartId: string, part: PartRow) => {
+  const replacePart = (removePartId: string, part: PartRow, origin?: MountFlightOrigin) => {
     if (!hasToken) {
       navigate(loginHref);
       return;
     }
-    replaceMutation.mutate({ removePartId, partId: part.id });
+    const flightId = mountFlight.begin(part.category, origin, part.id);
+    replaceMutation.mutate({ removePartId, partId: part.id, flightId });
   };
 
   const removeItem = (partId: string) => {
@@ -241,7 +282,7 @@ function SelfQuoteSlotBoardPage() {
     quantityMutation.mutate({ partId, quantity });
   };
 
-  const isMutating = addMutation.isPending || deleteMutation.isPending || replaceMutation.isPending || quantityMutation.isPending;
+  const isMutating = !initialDraftHydrated || addMutation.isPending || deleteMutation.isPending || replaceMutation.isPending || quantityMutation.isPending;
   const hasCompatibilityFail = quoteHasCompatibilityFail(graphQuery.data, draftItems);
 
   const filledCount = SLOT_CONFIGS.filter((slot) => draftItems.some((item) => item.category === slot.category)).length;
@@ -418,6 +459,8 @@ function SelfQuoteSlotBoardPage() {
             graph={graphQuery.data}
             connectorAnchors={anchorQuery.data?.anchors}
             mounts={anchorQuery.data?.mounts}
+            mountEffect={mountFlight.effect}
+            itemsHydrated={initialDraftHydrated}
           />
           {selectedSlot ? (
             <SlotCandidatePanel
@@ -430,11 +473,13 @@ function SelfQuoteSlotBoardPage() {
               onRemoveItem={removeItem}
               onUpdateQuantity={updateQuantity}
               isMutating={isMutating}
+              showTransientConfirmation={effectiveVisualMode !== 'isometric'}
             />
           ) : (
             <SlotDetailPlaceholder onPick={selectSlot} />
           )}
         </div>
+        <MountFlightLayer {...mountFlight.layerProps} />
 
         {/* 담긴 견적으로 성능 비교(R1): resolveBuildGraph가 이미 내려주는 performance 툴 결과를 표시한다. */}
         <QuotePerformancePanel graph={graphQuery.data} items={draftItems} />

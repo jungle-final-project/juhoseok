@@ -1,11 +1,12 @@
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { Eye, Heart, Search, X } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { Link } from 'react-router-dom';
 import { handlePartImageError, partImageUrl, specRows } from '../../partDisplay';
 import { listParts } from '../../partsApi';
 import type { PartRow, PartSearchParams, QuoteDraftItem } from '../../types';
 import { openAiAssistant } from '../../../../lib/events';
+import type { MountFlightOrigin } from './MountFlightLayer';
 import { isMultiItemCategory, type SlotConfig } from './slotBoardConfig';
 
 // CPU·GPU만 벤치마크 점수가 있어 교체 성능 비교가 의미 있다 — 그 외 카테고리는 버튼을 숨긴다.
@@ -17,11 +18,12 @@ type SlotCandidatePanelProps = {
   slot: SlotConfig;
   draftItems: QuoteDraftItem[];
   onClose: () => void;
-  onAddPart: (part: PartRow) => void;
-  onReplacePart: (removePartId: string, part: PartRow) => void;
+  onAddPart: (part: PartRow, origin?: MountFlightOrigin) => void;
+  onReplacePart: (removePartId: string, part: PartRow, origin?: MountFlightOrigin) => void;
   onRemoveItem: (partId: string) => void;
   onUpdateQuantity: (partId: string, quantity: number) => void;
   isMutating: boolean;
+  showTransientConfirmation: boolean;
 };
 
 export function SlotCandidatePanel({
@@ -32,7 +34,8 @@ export function SlotCandidatePanel({
   onReplacePart,
   onRemoveItem,
   onUpdateQuantity,
-  isMutating
+  isMutating,
+  showTransientConfirmation
 }: SlotCandidatePanelProps) {
   const [sort, setSort] = useState<PartSearchParams['sort']>('price_asc');
   const [searchInput, setSearchInput] = useState('');
@@ -48,6 +51,12 @@ export function SlotCandidatePanel({
   const [wishlist, setWishlist] = useState<Set<string>>(() => readWishlist());
   const [quickViewPart, setQuickViewPart] = useState<PartRow | null>(null);
   const [replaceTargetId, setReplaceTargetId] = useState<string | null>(null);
+  const [justAddedId, setJustAddedId] = useState<string | null>(null);
+  const [isMobileDialog, setIsMobileDialog] = useState(isMobileCandidateViewport);
+  const panelRef = useRef<HTMLElement>(null);
+  const panelCloseRef = useRef<HTMLButtonElement>(null);
+
+  useDialogFocusTrap(panelRef, isMobileDialog && quickViewPart === null, panelCloseRef);
 
   function toggleWishlist(partId: string) {
     setWishlist((prev) => {
@@ -100,7 +109,22 @@ export function SlotCandidatePanel({
     setQuickViewPart(null);
   }, [slot.category]);
   const isMulti = isMultiItemCategory(slot.category);
-  const selectedPartIds = new Set(draftItems.map((item) => item.partId));
+  const selectedPartIds = useMemo(() => new Set(draftItems.map((item) => item.partId)), [draftItems]);
+  const justAddedIsSelected = justAddedId !== null && selectedPartIds.has(justAddedId);
+
+  useEffect(() => {
+    if (!showTransientConfirmation) {
+      setJustAddedId(null);
+      return;
+    }
+    if (!justAddedId || !justAddedIsSelected) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setJustAddedId((current) => current === justAddedId ? null : current);
+    }, 1500);
+    return () => window.clearTimeout(timer);
+  }, [justAddedId, justAddedIsSelected, showTransientConfirmation]);
   // 교체 성능 비교: CPU·GPU 슬롯에 현재 부품이 있으면, 후보로 바꿨을 때 성능 변화를 챗봇에 물어본다.
   const currentPart = draftItems[0];
   const canComparePerf = PERF_COMPARABLE.has(slot.category) && Boolean(currentPart);
@@ -132,6 +156,9 @@ export function SlotCandidatePanel({
   // 멘토 피드백: 비호환 후보를 숨기지 않는다 — 전부 보여주되 FAIL은 회색 비활성 + 사유를 표시해
   // 사용자가 "왜 안 되는지"를 알 수 있게 한다.
   const visibleParts = useMemo(() => pages.flatMap((page) => page.items), [pages]);
+  const mountedConfirmationPart = justAddedIsSelected
+    ? visibleParts.find((part) => part.id === justAddedId) ?? null
+    : null;
 
   // 제조사 필터 옵션: 공개 목록 API가 없어 로드된 후보에서 누적 수집한다(필터로 좁혀도 줄지 않게 누적).
   useEffect(() => {
@@ -160,14 +187,22 @@ export function SlotCandidatePanel({
   }, [visibleParts, hideFail, onlyWishlist, wishlist]);
 
   useEffect(() => {
+    const media = window.matchMedia('(max-width: 1023px)');
+    const sync = () => setIsMobileDialog(media.matches);
+    sync();
+    media.addEventListener('change', sync);
+    return () => media.removeEventListener('change', sync);
+  }, []);
+
+  useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
+      if (event.key === 'Escape' && !quickViewPart) {
         onClose();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onClose]);
+  }, [onClose, quickViewPart]);
 
   // 교체 대상은 현재 항목 목록이 바뀌면 초기화한다.
   useEffect(() => {
@@ -195,13 +230,25 @@ export function SlotCandidatePanel({
 
   return (
     <>
-      <div aria-hidden="true" onClick={onClose} className="fixed inset-0 z-30 bg-slate-900/40 lg:hidden" />
+      <div aria-hidden="true" onClick={onClose} className="fixed inset-0 z-[55] bg-slate-900/40 lg:hidden" />
       <section
+      ref={panelRef}
       data-testid="slot-candidate-panel"
       role="dialog"
       aria-label={`${slot.label} 부품 목록`}
-      className="panel slot-panel-in fixed inset-x-0 bottom-0 z-40 flex max-h-[72vh] flex-col overflow-hidden rounded-t-xl border-t border-commerce-line shadow-2xl lg:static lg:z-auto lg:h-0 lg:max-h-none lg:min-h-full lg:rounded-lg lg:border lg:shadow-none"
+      aria-modal={isMobileDialog ? 'true' : undefined}
+      className="panel slot-panel-in fixed inset-x-0 bottom-0 z-[55] flex max-h-[72vh] flex-col overflow-hidden rounded-t-xl border-t border-commerce-line shadow-2xl lg:static lg:z-auto lg:h-0 lg:max-h-none lg:min-h-full lg:rounded-lg lg:border lg:shadow-none"
     >
+      {mountedConfirmationPart ? (
+        <p
+          data-testid="candidate-mount-status"
+          role="status"
+          aria-live="polite"
+          className="sr-only"
+        >
+          {mountedConfirmationPart.name} 장착 완료
+        </p>
+      ) : null}
       <div className="flex items-start justify-between gap-3 border-b border-commerce-line px-4 py-3">
         <div className="min-w-0">
           <h2 className="text-base font-black text-commerce-ink">{slot.label} 부품 목록</h2>
@@ -223,6 +270,7 @@ export function SlotCandidatePanel({
             </select>
           </label>
           <button
+            ref={panelCloseRef}
             type="button"
             aria-label="후보 패널 닫기"
             onClick={onClose}
@@ -463,18 +511,42 @@ export function SlotCandidatePanel({
                   {/* 비호환(FAIL)도 담을 수 있다 — 왜 안 되는지 보드에서 빨강으로 보고 교체하는 UX(구매는 여전히 차단). */}
                   <button
                     type="button"
-                    aria-label={isFail ? `${actionLabel} (장착 불가 — 담아서 확인)` : actionLabel}
+                    aria-label={isSelected
+                      ? `${part.name} 장착됨`
+                      : isFail
+                        ? `${actionLabel} (장착 불가 — 담아서 확인)`
+                        : actionLabel}
+                    aria-pressed={isSelected}
                     disabled={isMutating || isSelected}
-                    onClick={() => replaceTarget ? onReplacePart(replaceTarget.partId, part) : onAddPart(part)}
+                    onClick={(event) => {
+                      const image = event.currentTarget.closest('article')?.querySelector<HTMLImageElement>('img');
+                      const rect = (image ?? event.currentTarget).getBoundingClientRect();
+                      const origin: MountFlightOrigin = {
+                        rect: {
+                          left: rect.left,
+                          top: rect.top,
+                          width: rect.width,
+                          height: rect.height
+                        }
+                      };
+                      setJustAddedId(showTransientConfirmation ? part.id : null);
+                      if (replaceTarget) {
+                        onReplacePart(replaceTarget.partId, part, origin);
+                      } else {
+                        onAddPart(part, origin);
+                      }
+                    }}
                     className={`rounded-md px-2.5 py-2 text-xs font-black transition disabled:cursor-not-allowed ${
                       isSelected
-                        ? 'border border-commerce-line bg-slate-50 text-slate-400 disabled:opacity-60'
+                        ? 'border border-commerce-line bg-slate-50 text-slate-700'
                         : isFail
                           ? 'border border-red-300 bg-white text-red-600 hover:bg-red-50 disabled:opacity-60'
                           : 'bg-commerce-ink text-white hover:bg-slate-700 disabled:opacity-60'
                     }`}
                   >
-                    {isSelected ? '장착됨' : actionText}
+                    {isSelected
+                      ? (showTransientConfirmation && justAddedId === part.id ? '✓ 담김' : '장착됨')
+                      : actionText}
                   </button>
                   {/* 교체 성능 비교: 현재 부품 → 후보 시뮬레이션을 챗봇에 프리필(읽기 전용, 드래프트 무변경). */}
                   {canComparePerf && !isSelected ? (
@@ -482,10 +554,13 @@ export function SlotCandidatePanel({
                       type="button"
                       data-testid="candidate-perf-compare"
                       aria-label={`현재 ${currentPart.name}을(를) ${part.name}(으)로 바꾸면 성능 비교`}
-                      onClick={() => openAiAssistant({
-                        prefill: `현재 ${currentPart.name}을(를) ${part.name}(으)로 바꾸면 성능이 어떻게 달라져?`,
-                        autoSubmit: true
-                      })}
+                      onClick={() => {
+                        onClose();
+                        openAiAssistant({
+                          prefill: `현재 ${currentPart.name}을(를) ${part.name}(으)로 바꾸면 성능이 어떻게 달라져?`,
+                          autoSubmit: true
+                        });
+                      }}
                       className="rounded-md border border-brand-blue/30 bg-blue-50 px-2.5 py-1 text-[10px] font-black text-brand-blue transition hover:bg-blue-100"
                     >
                       성능 비교
@@ -534,6 +609,69 @@ export function SlotCandidatePanel({
   );
 }
 
+function isMobileCandidateViewport(): boolean {
+  return typeof window !== 'undefined'
+    && typeof window.matchMedia === 'function'
+    && window.matchMedia('(max-width: 1023px)').matches;
+}
+
+function useDialogFocusTrap(
+  containerRef: RefObject<HTMLElement | null>,
+  active: boolean,
+  initialFocusRef?: RefObject<HTMLElement | null>
+) {
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!active || !container) {
+      return;
+    }
+    const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const focusInitial = window.requestAnimationFrame(() => {
+      (initialFocusRef?.current ?? focusableElements(container)[0] ?? container).focus();
+    });
+    const trapFocus = (event: KeyboardEvent) => {
+      if (event.key !== 'Tab') {
+        return;
+      }
+      const focusable = focusableElements(container);
+      if (focusable.length === 0) {
+        event.preventDefault();
+        container.focus();
+        return;
+      }
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      const current = document.activeElement;
+      if (event.shiftKey && (current === first || !container.contains(current))) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && current === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener('keydown', trapFocus);
+    return () => {
+      window.cancelAnimationFrame(focusInitial);
+      document.removeEventListener('keydown', trapFocus);
+      if (previouslyFocused?.isConnected) {
+        previouslyFocused.focus();
+      }
+    };
+  }, [active, containerRef, initialFocusRef]);
+}
+
+function focusableElements(container: HTMLElement): HTMLElement[] {
+  return [...container.querySelectorAll<HTMLElement>([
+    'a[href]',
+    'button:not([disabled])',
+    'input:not([disabled])',
+    'select:not([disabled])',
+    'textarea:not([disabled])',
+    '[tabindex]:not([tabindex="-1"])'
+  ].join(','))].filter((element) => element.getClientRects().length > 0);
+}
+
 const WISHLIST_KEY = 'buildgraph.wishlist';
 
 function readWishlist(): Set<string> {
@@ -566,6 +704,10 @@ function PartQuickView({
   onToggleWishlist: () => void;
   onClose: () => void;
 }) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  useDialogFocusTrap(dialogRef, true, closeButtonRef);
+
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onClose();
@@ -583,7 +725,9 @@ function PartQuickView({
       onClick={onClose}
     >
       <div
+        ref={dialogRef}
         role="dialog"
+        aria-modal="true"
         aria-label={`${part.name} 상세`}
         data-testid="part-quick-view"
         onClick={(event) => event.stopPropagation()}
@@ -591,7 +735,7 @@ function PartQuickView({
       >
         <div className="flex items-start justify-between gap-3">
           <h3 className="text-base font-black leading-5 text-commerce-ink">{part.name}</h3>
-          <button type="button" aria-label="빠른보기 닫기" onClick={onClose} className="grid h-8 w-8 shrink-0 place-items-center rounded-md border border-commerce-line bg-white text-slate-600 hover:border-commerce-ink">
+          <button ref={closeButtonRef} type="button" aria-label="빠른보기 닫기" onClick={onClose} className="grid h-8 w-8 shrink-0 place-items-center rounded-md border border-commerce-line bg-white text-slate-600 hover:border-commerce-ink">
             <X size={15} />
           </button>
         </div>
@@ -629,7 +773,7 @@ function PartQuickView({
             aria-pressed={isWishlisted}
             onClick={onToggleWishlist}
             className={`inline-flex min-h-9 flex-1 items-center justify-center gap-1.5 rounded-md border px-3 text-xs font-black transition ${
-              isWishlisted ? 'border-rose-200 bg-rose-50 text-rose-600' : 'border-commerce-line bg-white text-slate-700 hover:text-rose-500'
+              isWishlisted ? 'border-rose-200 bg-rose-50 text-rose-700' : 'border-commerce-line bg-white text-slate-700 hover:text-rose-500'
             }`}
           >
             <Heart size={14} className={isWishlisted ? 'fill-rose-500 text-rose-500' : ''} /> {isWishlisted ? '찜 해제' : '찜하기'}

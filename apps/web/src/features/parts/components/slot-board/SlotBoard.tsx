@@ -2,15 +2,18 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import type { BuildGraphResolveResponse, PartCategory } from '../../../quote/aiSelection';
 import { partShortSpec } from '../../partDisplay';
 import type { QuoteDraftItem } from '../../types';
+import type { MountEffect } from './MountFlightLayer';
 import {
+  BOARD_COUPLED_CATEGORIES,
   FALLBACK_EDGES,
   SLOT_BOARD_ISO_CALLOUT_LAYOUTS,
   SLOT_BOARD_ISO_EDGES,
   SLOT_BOARD_ISO_SCENE,
-  SLOT_BOARD_ISO_SCENE_HIGHLIGHT,
   SLOT_BOARD_ART_VIEWBOX,
   SLOT_BOARD_MOUNT_CATEGORIES,
   SLOT_CONFIGS,
+  SLOT_MOUNT_TIMINGS,
+  isSlotCategory,
   isMultiItemCategory,
   mergeSlotBoardMounts,
   slotConfigFor,
@@ -50,6 +53,8 @@ type SlotBoardProps = {
   graph?: BuildGraphResolveResponse;
   connectorAnchors?: ConnectorAnchors;
   mounts?: SlotBoardMounts;
+  mountEffect?: MountEffect | null;
+  itemsHydrated?: boolean;
 };
 
 export function SlotBoard({
@@ -64,14 +69,38 @@ export function SlotBoard({
   isRemovePending,
   graph,
   connectorAnchors,
-  mounts
+  mounts,
+  mountEffect,
+  itemsHydrated = true
 }: SlotBoardProps) {
   const statusByCategory = partStatusByCategory(graph);
   const resolvedMounts = mergeSlotBoardMounts(mounts);
   const [overlaysVisible, setOverlaysVisible] = useState(readSlotBoardOverlaysVisible);
   // 카테고리별 장착 플래시를 보드 수준에서 계산해 카드(꽂힘 모션)와 관계선(draw-in·포트 점등)이 함께 반응한다.
-  const flashingCategories = useAttachFlashByCategory(items);
+  const pendingFlightCategory = mountEffect && (mountEffect.phase === 'flying' || mountEffect.phase === 'holding')
+    ? mountEffect.category
+    : null;
+  const committedFlightCategory = mountEffect && (mountEffect.phase === 'landing' || mountEffect.phase === 'settling')
+    ? mountEffect.category
+    : null;
+  const committedFlightId = mountEffect && (mountEffect.phase === 'landing' || mountEffect.phase === 'settling')
+    ? mountEffect.id
+    : null;
+  const {
+    flashing: flashingCategories,
+    settling: settlingCategories,
+    generation: attachGeneration
+  } = useAttachFlashByCategory(items, {
+    ready: itemsHydrated,
+    pendingCategory: pendingFlightCategory,
+    committedCategory: committedFlightCategory,
+    committedId: committedFlightId
+  });
   const isIsometric = visualMode === 'isometric';
+  const motherboardFlashingCategories = new Set(flashingCategories);
+  if (!isIsometric && committedFlightCategory) {
+    motherboardFlashingCategories.add(committedFlightCategory);
+  }
 
   useEffect(() => {
     if (isIsometric) {
@@ -133,6 +162,9 @@ export function SlotBoard({
           overlaysVisible={overlaysVisible}
           connectorAnchors={connectorAnchors}
           mounts={resolvedMounts}
+          mountEffect={mountEffect}
+          settlingCategories={settlingCategories}
+          attachGeneration={attachGeneration}
         />
       ) : (
         <MotherboardSlotBoardBody
@@ -144,7 +176,7 @@ export function SlotBoard({
           isRemovePending={isRemovePending}
           graph={graph}
           statusByCategory={statusByCategory}
-          flashingCategories={flashingCategories}
+          flashingCategories={motherboardFlashingCategories}
         />
       )}
     </div>
@@ -297,7 +329,10 @@ function IsometricSlotBoardBody({
   flashingCategories,
   overlaysVisible,
   connectorAnchors,
-  mounts
+  mounts,
+  mountEffect,
+  settlingCategories,
+  attachGeneration
 }: {
   items: QuoteDraftItem[];
   selectedCategory: PartCategory | null;
@@ -312,14 +347,53 @@ function IsometricSlotBoardBody({
   overlaysVisible: boolean;
   connectorAnchors?: ConnectorAnchors;
   mounts: SlotBoardMounts;
+  mountEffect?: MountEffect | null;
+  settlingCategories: Set<PartCategory>;
+  attachGeneration: number;
 }) {
   const problemDetailsByCategory = slotProblemDetailsByCategory(graph);
   const [activeProblemCategory, setActiveProblemCategory] = useState<PartCategory | null>(null);
   const [hoveredCategory, setHoveredCategory] = useState<PartCategory | null>(null);
   const focusCategory = hoveredCategory ?? selectedCategory;
-  const isMotherboardSceneFocused = focusCategory === 'MOTHERBOARD' || selectedCategory === 'MOTHERBOARD';
+  const isFlightHolding = mountEffect?.phase === 'flying' || mountEffect?.phase === 'holding';
+  const landingCategory = mountEffect?.phase === 'landing' ? mountEffect.category : null;
+  const effectiveFlashingCategories = new Set(flashingCategories);
+  if (landingCategory) {
+    effectiveFlashingCategories.add(landingCategory);
+  }
+  const telegraphCategories = new Set<PartCategory>();
+  if (isFlightHolding && mountEffect) {
+    telegraphCategories.add(mountEffect.category);
+  }
+  const flightPendingCategory = isFlightHolding && mountEffect && !mountEffect.hadItems
+    ? mountEffect.category
+    : null;
+  const mountFocusCategory = landingCategory;
+  const boardReacting = (landingCategory !== null && BOARD_COUPLED_CATEGORIES.includes(landingCategory)) ||
+    [...effectiveFlashingCategories].some((category) => BOARD_COUPLED_CATEGORIES.includes(category));
+  const flightCalloutCategory = mountEffect && (mountEffect.phase === 'landing' || mountEffect.phase === 'settling')
+    ? mountEffect.category
+    : null;
+  const combinedCalloutCategories = new Set(settlingCategories);
+  if (flightCalloutCategory) {
+    combinedCalloutCategories.add(flightCalloutCategory);
+  }
+  const calloutCategories = combinedCalloutCategories.size <= 2
+    ? [...combinedCalloutCategories]
+    : flightCalloutCategory
+      ? [flightCalloutCategory]
+      : [];
+  // 비행 정착 중 별도 수량 증가가 오면 같은 카테고리라도 key를 바꿔 완료 피드백을 재시작한다.
+  const calloutGeneration = `${mountEffect?.id ?? 'none'}:${attachGeneration}`;
+  const [connectorRedrawToken, setConnectorRedrawToken] = useState<number | undefined>();
   const celebrating = useCompletionCelebration(items, statusByCategory);
   const activeProblem = activeProblemCategory ? problemDetailsByCategory.get(activeProblemCategory) : undefined;
+
+  useEffect(() => {
+    if (mountEffect?.phase === 'landing' && mountEffect.category === selectedCategory) {
+      setConnectorRedrawToken(mountEffect.id);
+    }
+  }, [mountEffect, selectedCategory]);
 
   useEffect(() => {
     if (activeProblemCategory && !problemDetailsByCategory.has(activeProblemCategory)) {
@@ -365,34 +439,42 @@ function IsometricSlotBoardBody({
     >
       <div
         data-testid="slot-board-motherboard-art"
+        data-board-react={boardReacting ? 'true' : 'false'}
         aria-hidden="true"
-        className="pointer-events-none absolute inset-2 z-0 hidden rounded-lg bg-contain bg-center bg-no-repeat lg:block"
+        className="slot-board-motherboard-art pointer-events-none absolute inset-2 z-0 hidden rounded-lg bg-contain bg-center bg-no-repeat lg:block"
         style={{ backgroundImage: `url(${SLOT_BOARD_ISO_SCENE})` }}
-      />
-      <div
-        data-testid="slot-board-motherboard-highlight"
-        data-active={isMotherboardSceneFocused ? 'true' : 'false'}
-        aria-hidden="true"
-        className="slot-board-iso-scene-highlight pointer-events-none absolute inset-2 z-[1] hidden rounded-lg bg-contain bg-center bg-no-repeat lg:block"
-        style={{ backgroundImage: `url(${SLOT_BOARD_ISO_SCENE_HIGHLIGHT})` }}
       />
       <IsoPartLayer
         items={items}
-        flashingCategories={flashingCategories}
+        flashingCategories={effectiveFlashingCategories}
         statusByCategory={statusByCategory}
         problemDetailsByCategory={problemDetailsByCategory}
         hoveredCategory={hoveredCategory}
         selectedCategory={selectedCategory}
         focusCategory={focusCategory}
+        mountFocusCategory={mountFocusCategory}
+        ghostArrivalCategory={landingCategory}
+        flightPendingCategory={flightPendingCategory}
+        boardReacting={boardReacting}
         mounts={mounts}
         onHoverChange={setHoveredCategory}
         onSlotSelect={onSlotSelect}
         onProblemOpen={openProblemDetail}
       />
+      <IsoPartChips
+        items={items}
+        statusByCategory={statusByCategory}
+        focusCategory={focusCategory}
+        mountFocusCategory={mountFocusCategory}
+        calloutCategories={calloutCategories}
+        mounts={mounts}
+      />
       <IsoMountZones
         selectedCategory={selectedCategory}
         hoveredCategory={hoveredCategory}
         nextCategory={nextCategory}
+        mountingCategories={effectiveFlashingCategories}
+        telegraphCategories={telegraphCategories}
         mounts={mounts}
       />
       <IsoCardConnector
@@ -400,7 +482,9 @@ function IsometricSlotBoardBody({
         status={selectedCategory ? statusByCategory.get(selectedCategory) ?? 'PENDING' : 'PENDING'}
         anchors={connectorAnchors}
         mounts={mounts}
+        redrawToken={connectorRedrawToken}
       />
+      <IsoMountCallouts categories={calloutCategories} mounts={mounts} generation={calloutGeneration} />
       {SLOT_CONFIGS.map((slot) => (
         <IsometricSlotCard
           key={slot.category}
@@ -411,7 +495,7 @@ function IsometricSlotBoardBody({
           problemDetail={problemDetailsByCategory.get(slot.category)}
           isSelected={selectedCategory === slot.category}
           isNext={nextCategory === slot.category}
-          isFlashing={flashingCategories.has(slot.category)}
+          isFlashing={effectiveFlashingCategories.has(slot.category)}
           isHovered={hoveredCategory === slot.category}
           cardsVisible={overlaysVisible}
           onHoverChange={setHoveredCategory}
@@ -665,6 +749,10 @@ function IsoPartLayer({
   hoveredCategory,
   selectedCategory,
   focusCategory,
+  mountFocusCategory,
+  ghostArrivalCategory,
+  flightPendingCategory,
+  boardReacting,
   mounts,
   onHoverChange,
   onSlotSelect,
@@ -677,6 +765,10 @@ function IsoPartLayer({
   hoveredCategory: PartCategory | null;
   selectedCategory: PartCategory | null;
   focusCategory: PartCategory | null;
+  mountFocusCategory: PartCategory | null;
+  ghostArrivalCategory: PartCategory | null;
+  flightPendingCategory: PartCategory | null;
+  boardReacting: boolean;
   mounts: SlotBoardMounts;
   onHoverChange: (category: PartCategory | null) => void;
   onSlotSelect: (category: PartCategory) => void;
@@ -687,8 +779,12 @@ function IsoPartLayer({
       {SLOT_CONFIGS.map((slot) => {
         const isMotherboardFocused = focusCategory === 'MOTHERBOARD';
         const partFocusCategory = isMotherboardFocused ? null : focusCategory;
-        const isSpotlighted = partFocusCategory ? slot.category === partFocusCategory : false;
-        const isSelected = selectedCategory === slot.category && slot.category !== 'MOTHERBOARD';
+        const isMotherboardSpotlighted = isMotherboardFocused && slot.category === 'MOTHERBOARD';
+        const isSpotlighted = isMotherboardSpotlighted || (partFocusCategory ? slot.category === partFocusCategory : false);
+        const isSelected = selectedCategory === slot.category;
+        const mountFocus = mountFocusCategory
+          ? slot.category === mountFocusCategory ? 'target' : 'dimmed'
+          : 'none';
         return (
           <IsoPart
             key={slot.category}
@@ -697,9 +793,13 @@ function IsoPartLayer({
             isMounting={flashingCategories.has(slot.category)}
             status={statusByCategory.get(slot.category)}
             isHovered={hoveredCategory === slot.category && slot.category !== 'MOTHERBOARD'}
-            isDimmed={isMotherboardFocused || (partFocusCategory ? !isSpotlighted : false)}
+            isDimmed={isMotherboardFocused ? slot.category !== 'MOTHERBOARD' : partFocusCategory ? !isSpotlighted : false}
             isSpotlighted={isSpotlighted}
             isSelected={isSelected}
+            isGhostArrival={ghostArrivalCategory === slot.category}
+            isFlightPending={flightPendingCategory === slot.category}
+            mountFocus={mountFocus}
+            isBoardReacting={boardReacting && slot.category === 'MOTHERBOARD'}
             mounts={mounts}
             problemDetail={problemDetailsByCategory.get(slot.category)}
             onHoverChange={onHoverChange}
@@ -721,6 +821,10 @@ function IsoPart({
   isDimmed,
   isSpotlighted,
   isSelected,
+  isGhostArrival,
+  isFlightPending,
+  mountFocus,
+  isBoardReacting,
   mounts,
   problemDetail,
   onHoverChange,
@@ -735,6 +839,10 @@ function IsoPart({
   isDimmed: boolean;
   isSpotlighted: boolean;
   isSelected: boolean;
+  isGhostArrival: boolean;
+  isFlightPending: boolean;
+  mountFocus: 'target' | 'dimmed' | 'none';
+  isBoardReacting: boolean;
   mounts: SlotBoardMounts;
   problemDetail?: SlotProblemDetail;
   onHoverChange: (category: PartCategory | null) => void;
@@ -750,12 +858,18 @@ function IsoPart({
   return (
     <div
       data-testid={`iso-part-${slot.category}`}
+      data-category={slot.category}
       data-mounting={isMounting ? 'true' : 'false'}
       data-status={slotStatus}
       data-hovered={isHovered ? 'true' : 'false'}
       data-dimmed={isDimmed ? 'true' : 'false'}
       data-spotlight={isSpotlighted ? 'true' : 'false'}
+      data-glowing={slot.category === 'MOTHERBOARD' && isSpotlighted ? 'true' : 'false'}
       data-selected={isSelected ? 'true' : 'false'}
+      data-mount-arrival={isGhostArrival ? 'ghost' : 'none'}
+      data-flight-pending={isFlightPending ? 'true' : 'false'}
+      data-mount-focus={mountFocus}
+      data-board-react={isBoardReacting ? 'true' : 'false'}
       className="iso-part pointer-events-auto absolute cursor-pointer"
       style={{ left: `${iso.x}%`, top: `${iso.y}%`, width: `${iso.w}%`, height: `${iso.h}%`, zIndex: iso.z, ['--iso-z' as string]: iso.z }}
       onMouseEnter={() => onHoverChange(slot.category)}
@@ -802,21 +916,140 @@ function IsoPart({
   );
 }
 
+const ISO_CHIP_ANCHOR_OVERRIDES: Partial<Record<PartCategory, { ax: number; ay: number }>> = {
+  CPU: { ax: 0.18, ay: 0.82 },
+  COOLER: { ax: 0.82, ay: 1.02 },
+  MOTHERBOARD: { ax: 0.18, ay: 0.72 },
+  PSU: { ax: 0.78, ay: 0.6 }
+};
+
+function IsoPartChips({
+  items,
+  statusByCategory,
+  focusCategory,
+  mountFocusCategory,
+  calloutCategories,
+  mounts
+}: {
+  items: QuoteDraftItem[];
+  statusByCategory: Map<string, 'PASS' | 'WARN' | 'FAIL'>;
+  focusCategory: PartCategory | null;
+  mountFocusCategory: PartCategory | null;
+  calloutCategories: PartCategory[];
+  mounts: SlotBoardMounts;
+}) {
+  const mountedCategories = new Set(items.map((item) => item.category));
+  const calloutSet = new Set(calloutCategories);
+  return (
+    <div aria-hidden="true" className="pointer-events-none absolute inset-2 z-[11] hidden lg:block">
+      {SLOT_CONFIGS.filter((slot) => mountedCategories.has(slot.category)).map((slot) => {
+        const iso = slotIsoArtFor(slot.category, mounts);
+        const anchor = ISO_CHIP_ANCHOR_OVERRIDES[slot.category] ?? { ax: 0.5, ay: 1.02 };
+        const point = projectIsoPartPoint({
+          x: iso.x + iso.w * anchor.ax,
+          y: iso.y + iso.h * anchor.ay
+        }, iso);
+        const status = statusByCategory.get(slot.category) ?? 'PASS';
+        const dimmed = mountFocusCategory
+          ? slot.category !== mountFocusCategory
+          : focusCategory
+            ? focusCategory === 'MOTHERBOARD' || slot.category !== focusCategory
+            : false;
+        const dotClass = status === 'FAIL'
+          ? 'bg-red-500'
+          : status === 'WARN'
+            ? 'bg-amber-400'
+            : status === 'PASS'
+              ? 'bg-emerald-500'
+              : 'bg-slate-400';
+        return (
+          <span
+            key={slot.category}
+            data-testid={`iso-part-chip-${slot.category}`}
+            data-status={status}
+            data-dimmed={dimmed ? 'true' : 'false'}
+            data-callout={calloutSet.has(slot.category) ? 'true' : 'false'}
+            className="iso-part-chip absolute inline-flex -translate-x-1/2 -translate-y-1/2 items-center gap-1 rounded-full bg-slate-900/80 px-1.5 py-0.5 text-[9px] font-black leading-none text-white shadow-sm"
+            style={{ left: `${clampNumber(point.x, 2, 96)}%`, top: `${clampNumber(point.y, 4, 94)}%` }}
+          >
+            <span className={`h-1.5 w-1.5 rounded-full ${dotClass}`} />
+            {slot.label}
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
+function IsoMountCallouts({
+  categories,
+  mounts,
+  generation
+}: {
+  categories: PartCategory[];
+  mounts: SlotBoardMounts;
+  generation: number | string;
+}) {
+  if (categories.length === 0) {
+    return null;
+  }
+  return (
+    <div className="pointer-events-none absolute inset-2 z-[13] hidden lg:block">
+      {categories.map((category) => {
+        const iso = slotIsoArtFor(category, mounts);
+        const slot = slotConfigFor(category);
+        if (!slot) {
+          return null;
+        }
+        const point = projectIsoPartPoint({ x: iso.x + iso.w / 2, y: iso.y + iso.w * 0.35 }, iso);
+        const verticalClearance = Math.max(6, iso.h * 0.35);
+        return (
+          <span
+            key={`${category}:${generation}`}
+            data-testid={`iso-mount-callout-${category}`}
+            role="status"
+            aria-live="polite"
+            aria-atomic="true"
+            className="iso-mount-callout absolute -translate-x-1/2 -translate-y-full whitespace-nowrap rounded-md bg-slate-900/90 px-2 py-1 text-[10px] font-black text-white shadow-lg"
+            style={{
+              left: `${clampNumber(point.x, 4, 96)}%`,
+              top: `${clampNumber(point.y - verticalClearance, 5, 94)}%`,
+              ['--callout-ms' as string]: `${SLOT_MOUNT_TIMINGS.settleMs}ms`
+            }}
+          >
+            ✓ {slot.label} 장착 완료
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
 function IsoMountZones({
   selectedCategory,
   hoveredCategory,
   nextCategory,
+  mountingCategories,
+  telegraphCategories,
   mounts
 }: {
   selectedCategory: PartCategory | null;
   hoveredCategory: PartCategory | null;
   nextCategory?: PartCategory | null;
+  mountingCategories: Set<PartCategory>;
+  telegraphCategories: Set<PartCategory>;
   mounts: SlotBoardMounts;
 }) {
   const zones = SLOT_BOARD_MOUNT_CATEGORIES
     .map((category) => {
       const zone = slotMountZoneFor(category, mounts);
-      const visible = zone && (selectedCategory === category || hoveredCategory === category || nextCategory === category);
+      const visible = zone && (
+        selectedCategory === category ||
+        hoveredCategory === category ||
+        nextCategory === category ||
+        mountingCategories.has(category) ||
+        telegraphCategories.has(category)
+      );
       return visible ? { category, zone } : null;
     })
     .filter((entry): entry is { category: PartCategory; zone: NonNullable<ReturnType<typeof slotMountZoneFor>> } => Boolean(entry));
@@ -829,10 +1062,12 @@ function IsoMountZones({
         <svg
           key={category}
           data-testid={`iso-mount-zone-${category}`}
+          data-mounting={mountingCategories.has(category) ? 'true' : 'false'}
+          data-telegraph={telegraphCategories.has(category) ? 'true' : 'false'}
           aria-hidden="true"
           viewBox="0 0 100 100"
           preserveAspectRatio="none"
-          className="pointer-events-none absolute inset-0 z-[4] hidden h-full w-full lg:block"
+          className="iso-mount-zone pointer-events-none absolute inset-2 z-[4] hidden lg:block"
         >
           {zone.slots?.length ? zone.slots.map((slot) => (
             <polygon
@@ -856,6 +1091,23 @@ function IsoMountZones({
           )}
         </svg>
       ))}
+      <div aria-hidden="true" className="pointer-events-none absolute inset-2 z-[6] hidden lg:block">
+        {zones.filter(({ category }) => mountingCategories.has(category)).map(({ category, zone }) => (
+          <span
+            key={category}
+            data-testid={`iso-mount-impact-${category}`}
+            className="iso-mount-target-impact absolute"
+            style={{
+              left: `${zone.x + zone.w / 2}%`,
+              top: `${zone.y + zone.h / 2}%`,
+              ['--impact-width' as string]: `${clampNumber(zone.w * 0.75, 5, 20)}%`,
+              ['--impact-height' as string]: `${clampNumber(zone.h * 0.75, 3, 14)}%`
+            }}
+          >
+            <span className="iso-mount-target-dot" />
+          </span>
+        ))}
+      </div>
     </>
   );
 }
@@ -1179,40 +1431,147 @@ function MotherboardSlot({
   );
 }
 
-// 장착/교체로 어떤 카테고리의 구성이 바뀌면 그 카테고리를 잠깐 flash 상태로 켠다.
-// 카드 꽂힘 모션과 관계선 draw-in·포트 점등이 같은 신호를 공유한다.
-// 애니메이션 자체는 CSS가 담당하고 prefers-reduced-motion에서는 CSS에서 꺼진다.
-function useAttachFlashByCategory(items: QuoteDraftItem[]) {
-  const signatures = new Map<string, string>();
-  for (const item of items) {
-    signatures.set(item.category, `${signatures.get(item.category) ?? ''}${item.partId}:${item.quantity}|`);
+// 실제 추가·교체·수량 증가만 장착으로 본다. 제거/수량 감소는 완료 콜아웃을 만들지 않는다.
+// 비행 중에는 해당 카테고리의 이전 스냅샷을 보존한다. 정상 착지 시에만 변경을 커밋하고,
+// 취소·모드 전환 시에는 보존한 차이를 일반 장착 피드백으로 다시 처리한다.
+function useAttachFlashByCategory(
+  items: QuoteDraftItem[],
+  {
+    ready,
+    pendingCategory,
+    committedCategory,
+    committedId
+  }: {
+    ready: boolean;
+    pendingCategory: PartCategory | null;
+    committedCategory: PartCategory | null;
+    committedId: number | null;
   }
-  const signatureText = [...signatures.entries()].map(([category, value]) => `${category}=${value}`).sort().join(';');
-  const previousRef = useRef<Map<string, string> | null>(null);
+) {
+  const snapshots = new Map<string, Map<string, number>>();
+  for (const item of items) {
+    const categoryItems = snapshots.get(item.category) ?? new Map<string, number>();
+    categoryItems.set(item.partId, item.quantity);
+    snapshots.set(item.category, categoryItems);
+  }
+  const signatureText = [...snapshots.entries()]
+    .map(([category, categoryItems]) => `${category}=${[...categoryItems.entries()]
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([partId, quantity]) => `${partId}:${quantity}`)
+      .join('|')}`)
+    .sort()
+    .join(';');
+  const previousRef = useRef<Map<string, Map<string, number>> | null>(null);
+  const flashTimerRef = useRef<number | null>(null);
+  const settleTimerRef = useRef<number | null>(null);
+  const consumedFlightIdRef = useRef<number | null>(null);
   const [flashing, setFlashing] = useState<Set<PartCategory>>(new Set());
+  const [settling, setSettling] = useState<Set<PartCategory>>(new Set());
+  const [generation, setGeneration] = useState(0);
 
   useEffect(() => {
-    const previous = previousRef.current;
-    previousRef.current = signatures;
-    if (previous === null) {
+    if (!ready) {
+      previousRef.current = null;
+      consumedFlightIdRef.current = null;
+      setFlashing(new Set());
+      setSettling(new Set());
+      if (flashTimerRef.current !== null) {
+        window.clearTimeout(flashTimerRef.current);
+        flashTimerRef.current = null;
+      }
+      if (settleTimerRef.current !== null) {
+        window.clearTimeout(settleTimerRef.current);
+        settleTimerRef.current = null;
+      }
       return;
     }
-    const changed = new Set<PartCategory>();
-    for (const [category, signature] of signatures) {
-      if (previous.get(category) !== signature) {
-        changed.add(category as PartCategory);
+
+    const previous = previousRef.current;
+    if (previous === null) {
+      previousRef.current = snapshots;
+      return;
+    }
+
+    if (pendingCategory) {
+      setFlashing((current) => new Set([...current].filter((category) => category !== pendingCategory)));
+      setSettling((current) => new Set([...current].filter((category) => category !== pendingCategory)));
+    }
+
+    const shouldConsumeCommittedFlight = committedCategory !== null
+      && committedId !== null
+      && consumedFlightIdRef.current !== committedId;
+    const arrivals = new Set<PartCategory>();
+    const departures = new Set<PartCategory>();
+    const changedCategories = new Set([...previous.keys(), ...snapshots.keys()]);
+    for (const category of changedCategories) {
+      if (
+        category === pendingCategory
+        || (shouldConsumeCommittedFlight && category === committedCategory)
+        || !isSlotCategory(category)
+      ) {
+        continue;
+      }
+      const categoryItems = snapshots.get(category) ?? new Map<string, number>();
+      const previousItems = previous.get(category) ?? new Map<string, number>();
+      const changed = categoryItems.size !== previousItems.size ||
+        [...new Set([...categoryItems.keys(), ...previousItems.keys()])]
+          .some((partId) => categoryItems.get(partId) !== previousItems.get(partId));
+      if (!changed) {
+        continue;
+      }
+      const hasArrival = [...categoryItems].some(([partId, quantity]) => quantity > (previousItems.get(partId) ?? 0));
+      if (hasArrival) {
+        arrivals.add(category);
+      } else {
+        departures.add(category);
       }
     }
-    if (changed.size === 0) {
+
+    const nextPrevious = new Map(snapshots);
+    if (pendingCategory) {
+      const pendingSnapshot = previous.get(pendingCategory);
+      if (pendingSnapshot) {
+        nextPrevious.set(pendingCategory, pendingSnapshot);
+      } else {
+        nextPrevious.delete(pendingCategory);
+      }
+    }
+    previousRef.current = nextPrevious;
+    if (shouldConsumeCommittedFlight) {
+      consumedFlightIdRef.current = committedId;
+    }
+
+    if (departures.size > 0) {
+      setFlashing((current) => new Set([...current].filter((category) => !departures.has(category))));
+      setSettling((current) => new Set([...current].filter((category) => !departures.has(category))));
+    }
+    if (arrivals.size === 0) {
       return;
     }
-    setFlashing(changed);
-    const timer = window.setTimeout(() => setFlashing(new Set()), 900);
-    return () => window.clearTimeout(timer);
+    setFlashing(arrivals);
+    setSettling(arrivals);
+    setGeneration((current) => current + 1);
+    if (flashTimerRef.current !== null) {
+      window.clearTimeout(flashTimerRef.current);
+    }
+    if (settleTimerRef.current !== null) {
+      window.clearTimeout(settleTimerRef.current);
+    }
+    flashTimerRef.current = window.setTimeout(() => setFlashing(new Set()), SLOT_MOUNT_TIMINGS.flashMs);
+    settleTimerRef.current = window.setTimeout(() => setSettling(new Set()), SLOT_MOUNT_TIMINGS.settleMs);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [signatureText]);
+  }, [committedCategory, committedId, pendingCategory, ready, signatureText]);
 
-  return flashing;
+  useEffect(() => () => {
+    if (flashTimerRef.current !== null) {
+      window.clearTimeout(flashTimerRef.current);
+    }
+    if (settleTimerRef.current !== null) {
+      window.clearTimeout(settleTimerRef.current);
+    }
+  }, []);
+
+  return { flashing, settling, generation };
 }
 
 type SlotEdgeStatus = 'PASS' | 'WARN' | 'FAIL' | 'PENDING' | 'BASE';
@@ -1400,12 +1759,14 @@ function IsoCardConnector({
   selectedCategory,
   status,
   anchors,
-  mounts
+  mounts,
+  redrawToken
 }: {
   selectedCategory: PartCategory | null;
   status: SlotEdgeStatus;
   anchors?: ConnectorAnchors;
   mounts?: SlotBoardMounts;
+  redrawToken?: number;
 }) {
   if (!selectedCategory) {
     return null;
@@ -1443,7 +1804,7 @@ function IsoCardConnector({
     >
       <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="h-full w-full">
         <path
-          key={selectedCategory}
+          key={`${selectedCategory}:${redrawToken ?? 0}`}
           d={path}
           fill="none"
           stroke={stroke}

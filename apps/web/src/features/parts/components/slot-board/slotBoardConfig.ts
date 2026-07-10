@@ -24,7 +24,6 @@ export const SLOT_BOARD_BG = '/slot-board/backgrounds/topology-board-bg.svg';
 
 /** 등각 실장 씬 배경. viewBox 1600x840 기준으로 아래 SLOT_ISO_ART 좌표가 맞춰져 있다. */
 export const SLOT_BOARD_ISO_SCENE = '/slot-board/iso/scene-board-empty-motherboard.png';
-export const SLOT_BOARD_ISO_SCENE_HIGHLIGHT = '/slot-board/iso/scene-board-blue-highlight.svg';
 
 export type SlotIsoArt = {
   src: string;
@@ -91,7 +90,7 @@ export const SLOT_ISO_ART: Record<PartCategory, SlotIsoArt> = {
   MOTHERBOARD: { src: '/slot-board/photoreal/iso/motherboard-detailed.png', x: 15, y: 26.2, w: 57.5, h: 70.7, mount: 'fade', z: 2 },
   CPU: { src: '/slot-board/photoreal/display/cpu.png', x: 31.2, y: 31.7, w: 15, h: 19, mount: 'drop', z: 3 },
   STORAGE: { src: '/slot-board/photoreal/display/ssd.png', x: 49.6, y: 48.9, w: 15, h: 17.3, mount: 'drop', z: 3 },
-  RAM: { src: '/slot-board/photoreal/iso/ram-detailed.png', x: 52.9, y: 29.8, w: 13.75, h: 14.3, mount: 'drop', z: 4 },
+  RAM: { src: '/slot-board/photoreal/iso/ram-detailed-topdown.png', x: 52.9, y: 29.8, w: 13.75, h: 14.3, mount: 'drop', z: 4 },
   PSU: { src: '/slot-board/photoreal/display/psu.png', x: 66.6, y: 61.3, w: 20, h: 28.6, mount: 'slide', z: 4 },
   GPU: { src: '/slot-board/photoreal/display/gpu-pcie-perspective.png', x: 29.7, y: 48.9, w: 22.5, h: 26.2, mount: 'drop', z: 5 },
   COOLER: { src: '/slot-board/photoreal/display/cooler.png', x: 30.6, y: 25, w: 16.25, h: 26.3, mount: 'drop', z: 6 }
@@ -196,6 +195,20 @@ export const SLOT_COUNT = SLOT_CONFIGS.length;
 // 견적 체크리스트 권장 순서 — 카드/3D 글리프 번호 뱃지와 체크리스트가 같은 번호를 쓰도록 단일 출처.
 // (SLOT_CONFIGS 배열 순서와 다르므로 번호는 반드시 이 배열에서 유도한다.)
 export const RECOMMENDED_SLOT_ORDER: PartCategory[] = ['CPU', 'MOTHERBOARD', 'RAM', 'GPU', 'STORAGE', 'PSU', 'CASE', 'COOLER'];
+
+/** 장착 피드백의 전체 수명 주기. settleMs는 landing을 포함한 총 표시 시간이다. */
+export const SLOT_MOUNT_TIMINGS = {
+  flightMs: 560,
+  seatMs: 340,
+  flashMs: 900,
+  landingMs: 1400,
+  settleMs: 2400,
+  holdTimeoutMs: 4000,
+  ghostFadeMs: 180
+} as const;
+
+/** 메인보드에 직접 삽입되는 부품 — seat-in 시 보드 반응을 함께 표시한다. */
+export const BOARD_COUPLED_CATEGORIES: PartCategory[] = ['CPU', 'RAM', 'GPU', 'STORAGE'];
 
 const SLOT_ORDER_NUMBER: Record<PartCategory, number> = RECOMMENDED_SLOT_ORDER.reduce((acc, category, index) => {
   acc[category] = index + 1;
