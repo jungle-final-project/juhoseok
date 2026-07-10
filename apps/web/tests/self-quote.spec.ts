@@ -493,7 +493,7 @@ test('uses loadable PNG component art for every mounted part in 3D UI', async ({
 
   const expectedSources = {
     CPU: '/slot-board/photoreal/display/cpu.png',
-    MOTHERBOARD: '/slot-board/photoreal/display/motherboard.png',
+    MOTHERBOARD: '/slot-board/photoreal/iso/motherboard-detailed.png',
     RAM: '/slot-board/fucking-hd/comram.png',
     GPU: '/slot-board/fucking-hd/comgpu.png',
     STORAGE: '/slot-board/photoreal/display/ssd.png',
