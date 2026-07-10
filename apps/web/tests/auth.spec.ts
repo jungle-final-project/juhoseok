@@ -63,8 +63,7 @@ test('updates header from login response before auth me finishes', async ({ page
   await page.getByRole('button', { name: '로그인' }).click();
 
   await expect(page).toHaveURL('/');
-  await expect(page.getByText('로그인됨 · fast@example.com · 사용자')).toBeVisible({ timeout: 2_000 });
-  await expect(page.getByText('Fast User')).toBeVisible({ timeout: 2_000 });
+  await expect(page.getByLabel('Fast User 계정')).toBeVisible({ timeout: 2_000 });
   await expect(page.getByRole('navigation').getByRole('link', { name: '관리자' })).toHaveCount(0);
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('buildgraph.authUser') ?? '{}'))).toMatchObject({
     email: 'fast@example.com',
@@ -98,7 +97,7 @@ test('shows admin navigation only for ADMIN role', async ({ page }) => {
 
   await page.goto('/login');
 
-  await expect(page.getByText('로그인됨 · admin@example.com · 관리자')).toBeVisible();
+  await expect(page.getByLabel('Admin User 계정')).toBeVisible();
   await expect(page.getByRole('navigation').getByRole('link', { name: '관리자' })).toHaveAttribute('href', '/admin');
 });
 
@@ -155,8 +154,7 @@ test('refreshes expired access token and retries current user request', async ({
 
   await page.goto('/login');
 
-  await expect(page.getByText('refreshed@example.com')).toBeVisible();
-  await expect(page.getByText('Refresh User')).toBeVisible();
+  await expect(page.getByLabel('Refresh User 계정')).toBeVisible();
   expect(expiredMeCalls).toBeGreaterThanOrEqual(1);
   expect(refreshedMeCalls).toBeGreaterThanOrEqual(1);
   expect(refreshCalls).toBe(1);

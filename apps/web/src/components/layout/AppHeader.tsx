@@ -1,6 +1,6 @@
-import { FormEvent, ReactNode, useEffect, useState } from 'react';
+import { ReactNode, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { FileText, LifeBuoy, LogIn, LogOut, Search, ShieldCheck, UserRound } from 'lucide-react';
+import { Bot, FileText, LifeBuoy, LogIn, LogOut, ShieldCheck, UserRound } from 'lucide-react';
 import { getCurrentUser, logout as logoutApi, type CurrentUser } from '../../features/auth/authApi';
 import { AUTH_CHANGED_EVENT, ApiError, clearToken, getCachedAuthUser, getRefreshToken, getToken } from '../../lib/api';
 import { openAiAssistant } from '../../lib/events';
@@ -10,18 +10,6 @@ export function AppHeader() {
   const navigate = useNavigate();
   const [user, setUser] = useState<CurrentUser | null>(() => readCachedCurrentUser());
   const [checkingUser, setCheckingUser] = useState(() => Boolean(getToken() && !readCachedCurrentUser()));
-  const [searchInput, setSearchInput] = useState('');
-
-  // 검색창 placeholder가 AI 프롬프트 예시("QHD 게임용 200만원 PC")다 — 제출하면 AI 챗봇에 그대로 묻는다.
-  function submitSearch(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const prompt = searchInput.trim();
-    if (!prompt) {
-      return;
-    }
-    openAiAssistant({ prefill: prompt, autoSubmit: true });
-    setSearchInput('');
-  }
 
   useEffect(() => {
     let cancelled = false;
@@ -87,58 +75,71 @@ export function AppHeader() {
   }
 
   return (
-    <>
-      <div className="border-b border-neutral-900 bg-neutral-950 text-xs text-white">
-        <div className="mx-auto flex min-h-[32px] w-full max-w-[1320px] flex-col gap-1 px-4 py-2 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8 xl:px-0">
-          <span className="font-semibold">오늘의 PC 견적 특가 · 내부 자산 기준 가격/호환성 검증</span>
-          <span className="font-normal text-white/60">{user ? `로그인됨 · ${user.email} · ${user.role === 'ADMIN' ? '관리자' : '사용자'}` : checkingUser ? '로그인 상태 확인 중' : '로그인 필요 · 회원가입 · PCAgent'}</span>
+    <header className="border-b border-commerce-line bg-white">
+      <div className="mx-auto flex min-h-[68px] w-full max-w-[1320px] flex-wrap items-center gap-x-3 px-4 sm:px-6 lg:flex-nowrap lg:px-8 xl:px-0">
+        <Link
+          to="/"
+          aria-label="BuildGraph AI 홈"
+          className="flex min-w-0 shrink-0 items-center gap-2.5 rounded-md py-2 focus:outline-none focus:ring-4 focus:ring-blue-100"
+        >
+          <img
+            src="/assets/brand/dazzajo-title.png"
+            alt="BuildGraph AI"
+            className="h-10 w-auto shrink-0 object-contain"
+          />
+          <span className="min-w-0">
+            <span className="mt-0.5 hidden whitespace-nowrap text-[10px] font-bold leading-3 text-slate-600 sm:block">
+              당신만을 위한 PC 견적 플랫폼
+            </span>
+          </span>
+        </Link>
+
+        <PrimaryNav
+          isAdmin={user?.role === 'ADMIN'}
+          className="order-last w-full border-t border-commerce-line lg:order-none lg:min-w-0 lg:flex-1 lg:border-t-0"
+        />
+
+        <div className="ml-auto flex shrink-0 items-center gap-1 py-2 sm:gap-1.5">
+          <button
+            type="button"
+            aria-label="AI 견적 상담"
+            onClick={() => openAiAssistant()}
+            className="flex h-11 items-center gap-1.5 whitespace-nowrap rounded-md bg-brand-blue px-3 text-xs font-black text-white transition hover:bg-blue-700 focus:outline-none focus:ring-4 focus:ring-blue-100 active:bg-blue-800 sm:px-4"
+          >
+            <Bot size={16} aria-hidden="true" />
+            <span className="hidden md:inline">AI 견적 상담</span>
+          </button>
+          <HeaderButton to="/my/quotes" icon={<FileText size={16} />} label="내 견적함" />
+          <HeaderButton to="/support/new" icon={<LifeBuoy size={16} />} label="AS 접수" quiet />
+          {user ? (
+            <>
+              <div
+                className="hidden h-11 max-w-[150px] items-center gap-2 px-2 text-xs font-bold text-slate-600 xl:flex"
+                aria-label={`${user.name || user.email} 계정`}
+              >
+                {user.role === 'ADMIN' ? <ShieldCheck size={16} className="shrink-0 text-slate-500" /> : <UserRound size={16} className="shrink-0 text-slate-500" />}
+                <span className="truncate">{user.name || user.email}</span>
+              </div>
+              <button
+                type="button"
+                onClick={logout}
+                aria-label="로그아웃"
+                className="flex h-11 items-center gap-1 rounded-md border border-commerce-line bg-white px-3 text-xs font-bold text-slate-700 transition hover:border-slate-400 hover:text-commerce-ink focus:outline-none focus:ring-4 focus:ring-blue-100 active:bg-slate-100"
+              >
+                <LogOut size={16} aria-hidden="true" />
+                <span className="hidden 2xl:inline">로그아웃</span>
+              </button>
+            </>
+          ) : checkingUser ? (
+            <span className="hidden h-11 items-center px-2 text-xs font-bold text-slate-500 xl:flex" role="status">
+              계정 확인 중
+            </span>
+          ) : (
+            <HeaderButton to="/login" icon={<LogIn size={16} />} label="로그인" emphasized />
+          )}
         </div>
       </div>
-      <header className="border-b border-commerce-line bg-white">
-        <div className="mx-auto grid min-h-[82px] w-full max-w-[1320px] grid-cols-[auto_minmax(0,1fr)] items-center gap-3 px-4 py-3 sm:px-6 lg:px-8 xl:grid-cols-[auto_minmax(260px,520px)_auto] xl:px-0 2xl:grid-cols-[auto_minmax(320px,620px)_auto]">
-          <Link to="/" className="flex min-w-0 items-center rounded-md focus:outline-none focus:ring-4 focus:ring-blue-100">
-            <div className="min-w-0">
-              <img
-                src="/assets/brand/dazzajo-title.png"
-                alt="다짜조"
-                className="h-[46px] w-auto max-w-[150px] object-contain"
-              />
-              <div className="mt-1 whitespace-nowrap text-[10px] font-semibold leading-3 text-slate-500">당신만을 위한 PC 견적 플랫폼</div>
-            </div>
-          </Link>
-          <form onSubmit={submitSearch} className="col-span-2 row-start-2 flex h-12 w-full min-w-0 items-center rounded-md border border-commerce-ink bg-white px-3 shadow-sm xl:col-span-1 xl:col-start-2 xl:row-start-1">
-            <Search size={18} className="text-slate-500" />
-            <input
-              value={searchInput}
-              onChange={(event) => setSearchInput(event.target.value)}
-              aria-label="AI에게 견적 질문하기"
-              className="ml-2 min-w-0 flex-1 bg-transparent text-sm font-medium outline-none placeholder:text-slate-400"
-              placeholder="예: QHD 게임용 200만원 PC"
-            />
-            <button type="submit" className="rounded bg-commerce-ink px-4 py-2 text-xs font-black text-white hover:bg-slate-700">검색</button>
-          </form>
-          <div className="col-start-2 row-start-1 flex flex-wrap items-center justify-end gap-2 xl:col-start-3 xl:flex-nowrap">
-            <HeaderButton to="/my/quotes" icon={<FileText size={15} />} label="내 견적함" dark />
-            <HeaderButton to="/support/new" icon={<LifeBuoy size={15} />} label="AS 접수" quiet />
-            {user ? (
-              <>
-                <div className="flex h-9 max-w-[170px] items-center gap-2 rounded-md px-2 text-xs font-semibold text-slate-600 sm:max-w-none">
-                  {user.role === 'ADMIN' ? <ShieldCheck size={15} className="text-slate-500" /> : <UserRound size={15} className="text-slate-500" />}
-                  <span className="truncate">{user.name || user.email}</span>
-                </div>
-                <button onClick={logout} className="flex h-9 items-center gap-1 rounded-md border border-commerce-line bg-white px-3 text-xs font-bold text-slate-600 transition hover:border-commerce-ink hover:text-commerce-ink focus:outline-none focus:ring-4 focus:ring-blue-100">
-                  <LogOut size={15} />
-                  로그아웃
-                </button>
-              </>
-            ) : (
-              <HeaderButton to="/login" icon={<LogIn size={15} />} label="로그인" dark />
-            )}
-          </div>
-        </div>
-      </header>
-      <PrimaryNav isAdmin={user?.role === 'ADMIN'} />
-    </>
+    </header>
   );
 }
 
@@ -160,16 +161,32 @@ function readCachedCurrentUser() {
   return isCurrentUser(cachedUser) && getToken() ? cachedUser : null;
 }
 
-function HeaderButton({ to, icon, label, dark, quiet }: { to: string; icon: ReactNode; label: string; dark?: boolean; quiet?: boolean }) {
-  const tone = dark
-    ? 'bg-commerce-ink text-white hover:bg-slate-700'
+function HeaderButton({
+  to,
+  icon,
+  label,
+  quiet = false,
+  emphasized = false
+}: {
+  to: string;
+  icon: ReactNode;
+  label: string;
+  quiet?: boolean;
+  emphasized?: boolean;
+}) {
+  const tone = emphasized
+    ? 'border border-commerce-ink bg-commerce-ink text-white hover:bg-slate-700'
     : quiet
-      ? 'text-slate-600 hover:bg-slate-100 hover:text-commerce-ink'
-      : 'border border-commerce-line bg-white text-slate-700 hover:border-commerce-ink hover:text-commerce-ink';
+      ? 'text-slate-700 hover:bg-slate-100 hover:text-commerce-ink'
+      : 'border border-commerce-line bg-white text-slate-700 hover:border-slate-400 hover:text-commerce-ink';
   return (
-    <Link to={to} className={`flex h-9 items-center gap-1 whitespace-nowrap rounded-md px-3 text-xs font-bold transition focus:outline-none focus:ring-4 focus:ring-blue-100 ${tone}`}>
-      {icon}
-      {label}
+    <Link
+      to={to}
+      aria-label={label}
+      className={`flex h-11 items-center gap-1 whitespace-nowrap rounded-md px-3 text-xs font-bold transition focus:outline-none focus:ring-4 focus:ring-blue-100 active:bg-slate-100 ${tone}`}
+    >
+      <span aria-hidden="true">{icon}</span>
+      <span className="hidden xl:inline">{label}</span>
     </Link>
   );
 }

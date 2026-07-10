@@ -3,7 +3,7 @@ import { LoginPage, SignupPage } from './features/auth/AuthPages';
 import { RequireAdmin } from './features/auth/RequireAdmin';
 import { RequireUser } from './features/auth/RequireUser';
 import { AllPartsPage, CheckoutCompletePage, CheckoutPage, PartDetailPage, SelfQuotePage } from './features/parts/PartsPages';
-import { BuildResultPage, ChangePartPage, HomePage, LatestBuildResultPage, MyQuotesPage, RequirementPage } from './features/quote/QuotePages';
+import { BuildResultPage, ChangePartPage, HomePage, LatestBuildResultPage, MyQuotesPage } from './features/quote/QuotePages';
 import { AsChatPage, SupportNewPage, SupportTicketPage } from './features/support/SupportPages';
 import { SupportChatWidget } from './features/support/SupportChatWidget';
 import { AdminBuildGraphLayoutsPage, AdminDashboardPage, AdminLoadTestsPage, AdminPartsPage, AdminPriceJobsPage, AdminSupportChatSessionsPage, AdminTicketDetailPage, AdminTicketsPage, AgentSessionAdminPage, AgentSessionsListAdminPage, RagEvidenceAdminPage, RagEvidenceListAdminPage, ToolInvocationAdminPage, ToolInvocationsListAdminPage } from './features/admin/AdminPages';
@@ -14,7 +14,7 @@ export default function App() {
     <>
       <Routes>
         <Route path="/" element={<RequireUser preserveRedirect={false}><HomePage /></RequireUser>} />
-        <Route path="/requirements/new" element={<RequireUser><RequirementPage /></RequireUser>} />
+        <Route path="/requirements/new" element={<RequireUser><Navigate to="/?assistant=open" replace /></RequireUser>} />
         <Route path="/builds/latest" element={<RequireUser><LatestBuildResultPage /></RequireUser>} />
         <Route path="/builds/:buildId" element={<RequireUser><BuildResultPage /></RequireUser>} />
         <Route path="/self-quote" element={<RequireUser><SelfQuotePage /></RequireUser>} />
@@ -53,7 +53,7 @@ export default function App() {
 
 function GlobalSupportChatWidget() {
   const { pathname } = useLocation();
-  if (pathname === '/login' || pathname === '/signup' || pathname.startsWith('/admin') || pathname === '/support/new') {
+  if (pathname === '/' || pathname === '/login' || pathname === '/signup' || pathname.startsWith('/admin') || pathname === '/support/new') {
     return null;
   }
   return <SupportChatWidget />;
@@ -61,7 +61,7 @@ function GlobalSupportChatWidget() {
 
 function GlobalAiBuildAssistant() {
   const { pathname } = useLocation();
-  if (pathname === '/login' || pathname === '/signup' || pathname.startsWith('/admin') || pathname === '/self-quote') {
+  if (pathname === '/' || pathname === '/login' || pathname === '/signup' || pathname.startsWith('/admin') || pathname === '/self-quote') {
     return null;
   }
   return <AiBuildAssistant surface="home" />;

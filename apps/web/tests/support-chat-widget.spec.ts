@@ -4,7 +4,7 @@ test('global support chat guides logged-in users without a ticket to support int
   await mockLoggedInUser(page);
   await mockEmptyChat(page);
 
-  await page.goto('/');
+  await page.goto('/parts');
 
   await expect(page.getByRole('button', { name: '상담방 열기' })).toBeVisible();
   await page.getByRole('button', { name: '상담방 열기' }).click();
@@ -141,7 +141,7 @@ test('global support chat separates API failure from missing ticket empty state'
     });
   });
 
-  await page.goto('/');
+  await page.goto('/parts');
   await page.getByRole('button', { name: '상담방 열기' }).click();
 
   await expect(page.getByText('상담방 조회 실패')).toBeVisible();
@@ -239,7 +239,7 @@ test('global support chat uses server polling interval for fallback refresh', as
     });
   });
 
-  await page.goto('/');
+  await page.goto('/parts');
 
   await expect.poll(() => currentCalls, { timeout: 2500 }).toBeGreaterThanOrEqual(2);
 });

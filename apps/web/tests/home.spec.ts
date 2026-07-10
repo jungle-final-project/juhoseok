@@ -293,32 +293,23 @@ async function mockCompatibleCandidatesApi(page: Page) {
 }
 
 async function moveHomeFullPageDown(page: Page) {
-  const viewport = page.viewportSize() ?? { width: 1280, height: 720 };
-  const movedByFullPageApi = await page.evaluate(() => {
-    const fullpageApi = (window as unknown as { fullpage_api?: { moveSectionDown: () => void } }).fullpage_api;
-    if (!fullpageApi) return false;
-    fullpageApi.moveSectionDown();
-    return true;
-  });
-  if (!movedByFullPageApi) {
-    await page.mouse.move(Math.floor(viewport.width / 2), Math.floor(viewport.height / 2));
+  const partsSection = page.getByTestId('home-parts-section');
+  if (await partsSection.count()) {
+    await partsSection.scrollIntoViewIfNeeded();
+  } else {
     await page.mouse.wheel(0, 1200);
   }
-  await page.waitForTimeout(1100);
 }
 
 async function openDesktopAiAssistant(page: Page) {
   await expect(page.getByTestId('ai-chatbot-launcher')).toHaveCount(0);
-  await page.evaluate(() => {
-    window.dispatchEvent(new CustomEvent('buildgraph.aiAssistant.open', { detail: { placement: 'side' } }));
-  });
   const chatbotPanel = page.getByTestId('ai-chatbot-panel');
   await expect(chatbotPanel).toBeVisible();
   await expect(chatbotPanel).toHaveCSS('width', '420px');
   await expect.poll(async () => {
     const shellMarginRight = await page.locator('.screen-shell').evaluate((element) => window.getComputedStyle(element).marginRight);
     return Number.parseFloat(shellMarginRight);
-  }).toBeGreaterThanOrEqual(400);
+  }).toBeLessThan(1);
 }
 
 function budgetBuilds(budgetWon: number, appliedPartCategories: PartCategory[] = []) {
@@ -815,48 +806,36 @@ async function mockSelfQuoteApis(
   return { applyRequests };
 }
 
-test('shows the login choice prompt before dismissed and opens AI flow choices', async ({ page }) => {
+test('opens the modern home without blocking choice dialogs', async ({ page }) => {
   await openHomeAsUser(page, { dismissHomeChoice: false });
 
-  const firstChoiceDialog = page.getByTestId('home-login-choice-dialog');
-  await expect(firstChoiceDialog).toBeVisible();
-  await expect(firstChoiceDialog.getByTestId('home-login-choice-ai')).toBeVisible();
-  await expect(firstChoiceDialog.getByTestId('home-login-choice-parts')).toBeVisible();
-
-  await firstChoiceDialog.getByTestId('home-login-choice-ai').click();
-  await expect(firstChoiceDialog).toHaveCount(0);
-
-  const aiFlowDialog = page.getByTestId('home-ai-flow-choice-dialog');
-  await expect(aiFlowDialog).toBeVisible();
-  await expect(aiFlowDialog.getByTestId('home-ai-flow-choice-ai')).toBeVisible();
-  await expect(aiFlowDialog.getByTestId('home-ai-flow-choice-self-quote')).toBeVisible();
-  await expect(aiFlowDialog.getByTestId('home-ai-flow-choice-all-parts')).toBeVisible();
+  await expect(page.getByTestId('home-login-choice-dialog')).toHaveCount(0);
+  await expect(page.getByTestId('home-ai-flow-choice-dialog')).toHaveCount(0);
+  await expect(page.getByTestId('ai-chatbot-panel')).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'AI 챗봇에게 PC 사양 질문' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '상담방 열기' })).toHaveCount(0);
 });
 
-test('renders a single shopping home without the old hero prompt flow', async ({ page }) => {
+test('renders the option-one editorial home without search, ads, or fullpage snapping', async ({ page }) => {
   await openHomeAsUser(page);
   const main = page.getByRole('main');
 
-  await expect(main.getByRole('textbox', { name: '원하는 PC 사양 입력' })).toHaveCount(0);
-  await expect(main.getByRole('img', { name: '배틀그라운드 조립 PC 광고' })).toBeVisible();
-  await expect(main.getByRole('button', { name: /배틀그라운드 추천 PC/ })).toBeVisible();
-  for (const label of ['PC 견적', '전체 부품', 'AS 접수', '내 견적함']) {
-    await expect(main.getByRole('link', { name: new RegExp(label) }).first()).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'AI에게 견적 질문하기' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '검색' })).toHaveCount(0);
+  await expect(main.getByRole('img', { name: /조립 PC 광고/ })).toHaveCount(0);
+  await expect(page.getByTestId('home-fullpage-scroll')).toHaveCount(0);
+  await expect(main.getByRole('heading', { name: 'AI 추천과 호환성 검증으로 믿을 수 있는 PC 견적을 만드세요' })).toBeVisible();
+  await expect(main.getByRole('button', { name: 'AI로 견적 만들기' })).toBeVisible();
+  await expect(main.getByRole('link', { name: '직접 구성하기' })).toHaveAttribute('href', '/self-quote');
+  for (const category of ['CPU', 'GPU', '메인보드', '메모리', '저장장치', '파워', '케이스', '쿨러']) {
+    await expect(main.getByRole('link', { name: category, exact: true })).toBeVisible();
   }
-  await expect(main.getByRole('button', { name: /AI로 견적 맞춰보기/ })).toBeVisible();
-  await expect(main.getByRole('link', { name: /AI로 견적 맞춰보기/ })).toHaveCount(0);
-  await expect(main.getByRole('link', { name: /PC 부품 살펴보기/ })).toHaveAttribute('href', '/self-quote');
-  await expect(main.getByRole('link', { name: /전체 부품/ }).first()).toHaveAttribute('href', '/self-quote?view=list');
-  await expect(main.getByRole('heading', { name: '추천상품' })).toBeVisible();
-  await expect(main.getByRole('tab', { name: '인기상품' })).toHaveAttribute('aria-selected', 'true');
-  await expect(main.getByRole('tab', { name: 'AI 추천상품' })).toHaveAttribute('aria-selected', 'false');
+  await expect(main.getByRole('heading', { name: '검증된 추천 조합' })).toBeVisible();
   const qhdRecommendationCard = main.getByTestId('home-featured-preview-card-home-featured-qhd-gaming');
   await expect(qhdRecommendationCard).toBeVisible();
   await expect(qhdRecommendationCard.getByText('2,293,000원')).toBeVisible();
   await expect(qhdRecommendationCard.getByRole('img', { name: /Home FRAME 4000D Case/ })).toBeVisible();
   await expect(qhdRecommendationCard.getByRole('button', { name: 'QHD 게이밍 추천팩 셀프 견적에 담기' })).toBeVisible();
-  await main.getByRole('tab', { name: 'AI 추천상품' }).click();
-  await expect(main.getByText('AI에게 예산이나 부품을 물어보면 추천상품 3개가 여기에 표시됩니다.')).toBeVisible();
   await expect(main.getByRole('heading', { name: '인기 부품 랭킹' })).toBeVisible();
   await expect(main.getByRole('img', { name: /Home RTX 5070 GPU/ })).toBeVisible();
   const firstPartCard = main.getByRole('link', { name: '인기 부품 1번 보기' });
@@ -928,7 +907,7 @@ test('chatbot uses build-chat API and updates latest home AI recommendations', a
   await openHomeAsUser(page);
   const main = page.getByRole('main');
 
-  await expect(page.getByTestId('ai-chatbot-panel')).toHaveCount(0);
+  await expect(page.getByTestId('ai-chatbot-panel')).toHaveCount(1);
   await openDesktopAiAssistant(page);
   const chatbotPanel = page.getByTestId('ai-chatbot-panel');
   const chatbotInput = page.getByRole('textbox', { name: 'AI 챗봇에게 PC 사양 질문' });
@@ -950,7 +929,6 @@ test('chatbot uses build-chat API and updates latest home AI recommendations', a
   expect(buildChatRequests[0].currentQuoteDraft).toBeUndefined();
   await expect(chatbotPanel).toContainText('AI 견적 어시스턴트');
   await expect(chatbotPanel).toContainText('가격 통과');
-  await expect(main.getByRole('tab', { name: 'AI 추천상품' })).toHaveAttribute('aria-selected', 'true');
   await expect(main.getByTestId('home-ai-recommendations')).toContainText('200만원 실속형');
   await expect(main.getByTestId('home-ai-recommendations')).toContainText('200만원 균형형');
   await expect(main.getByTestId('home-ai-recommendations').getByRole('img', { name: /케이스 이미지/ })).toHaveCount(0);
@@ -1028,16 +1006,16 @@ test('chatbot uses build-chat API and updates latest home AI recommendations', a
   await expect(main.getByTestId('home-ai-recommendations')).not.toContainText('200만원 균형형');
 });
 
-test('toggles the desktop AI assistant drawer from the header button', async ({ page }) => {
+test('keeps the desktop home assistant inline when a global close event fires', async ({ page }) => {
   await openHomeAsUser(page);
-  await expect(page.getByTestId('ai-chatbot-panel')).toHaveCount(0);
+  await expect(page.getByTestId('ai-chatbot-panel')).toHaveCount(1);
 
   await openDesktopAiAssistant(page);
   await page.evaluate(() => {
     window.dispatchEvent(new Event('buildgraph.aiAssistant.close'));
   });
 
-  await expect(page.getByTestId('ai-chatbot-panel')).toHaveCount(0);
+  await expect(page.getByTestId('ai-chatbot-panel')).toBeVisible();
   await expect(page.getByTestId('ai-chatbot-launcher')).toHaveCount(0);
   await expect.poll(async () => {
     const shellMarginRight = await page.locator('.screen-shell').evaluate((element) => window.getComputedStyle(element).marginRight);
@@ -2076,15 +2054,15 @@ test('keeps the unified home usable on mobile width', async ({ page }) => {
   await openHomeAsUser(page);
   const main = page.getByRole('main');
 
-  await expect(main.getByRole('img', { name: '배틀그라운드 조립 PC 광고' })).toBeVisible();
-  await expect(main.getByRole('link', { name: /PC 견적/ }).first()).toBeVisible();
-  await expect(main.getByRole('link', { name: /전체 부품/ })).toBeVisible();
-  await expect(main.getByRole('tab', { name: '인기상품' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'AI에게 물어보기' })).toBeHidden();
-  await page.getByRole('button', { name: 'AI 견적 챗봇 열기' }).click();
-  await expect(page.getByTestId('ai-chatbot-panel')).toBeVisible();
+  await expect(main.getByRole('heading', { name: 'AI 추천과 호환성 검증으로 믿을 수 있는 PC 견적을 만드세요' })).toBeVisible();
+  await expect(page.getByTestId('home-ai-chat-compact')).toBeVisible();
+  const compactBounds = await page.getByTestId('home-ai-chat-compact').boundingBox();
+  expect(compactBounds?.y).toBeLessThan(844);
+  await expect(page.getByTestId('ai-chatbot-panel')).toHaveCount(0);
   await page.getByRole('textbox', { name: 'AI 챗봇에게 PC 사양 질문' }).fill('200만원 PC 추천');
   await page.getByRole('button', { name: '질문 보내기' }).click();
+  await expect(page.getByTestId('ai-chatbot-panel')).toBeVisible();
+  await expect(page.getByTestId('ai-chatbot-panel')).toHaveAttribute('role', 'dialog');
   await expect(main.getByTestId('build-dependency-graph')).toHaveCount(0);
   await page.getByRole('button', { name: 'AI 견적 챗봇 닫기' }).click();
   await expect(page.getByTestId('ai-chatbot-panel')).toHaveCount(0);
@@ -2102,7 +2080,7 @@ test('keeps the unified home usable on mobile width', async ({ page }) => {
   expect(hasBodyOverflow).toBe(false);
 });
 
-test('does not fetch the quote draft until the assistant panel is opened', async ({ page }) => {
+test('fetches the quote draft once for the always-visible home summary', async ({ page }) => {
   let draftGetCount = 0;
   await page.route('**/api/quote-drafts/current', async (route) => {
     if (route.request().method() === 'GET') {
@@ -2124,11 +2102,110 @@ test('does not fetch the quote draft until the assistant panel is opened', async
 
   await openHomeAsUser(page);
 
-  // 패널을 열기 전에는 현재 견적(드래프트)을 선행 조회하지 않는다
-  await page.waitForTimeout(1000);
-  expect(draftGetCount).toBe(0);
-
-  // 패널을 열면 그때 draft를 미리 받는다
-  await openDesktopAiAssistant(page);
+  await expect(page.getByTestId('home-quote-summary')).toBeVisible();
+  await expect(page.getByTestId('home-quote-summary')).toContainText('0 / 8');
+  await expect(page.getByTestId('home-quote-summary')).toContainText('아직 담긴 부품이 없습니다');
   await expect.poll(() => draftGetCount).toBeGreaterThan(0);
+  expect(draftGetCount).toBe(1);
+});
+
+test('summarizes a partial draft and its highest-priority warning', async ({ page }) => {
+  await page.route('**/api/quote-drafts/current', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        id: 'draft-partial',
+        status: 'ACTIVE',
+        name: '셀프 견적',
+        items: [
+          { id: 'draft-cpu', partId: 'cpu-1', category: 'CPU', name: 'CPU', quantity: 1, unitPriceAtAdd: 500000, currentPrice: 500000, lineTotal: 500000 },
+          { id: 'draft-ram', partId: 'ram-1', category: 'RAM', name: 'RAM', quantity: 2, unitPriceAtAdd: 150000, currentPrice: 150000, lineTotal: 300000 },
+          { id: 'draft-gpu', partId: 'gpu-1', category: 'GPU', name: 'GPU', quantity: 1, unitPriceAtAdd: 770000, currentPrice: 770000, lineTotal: 770000 }
+        ],
+        totalPrice: 1570000,
+        itemCount: 4
+      })
+    });
+  });
+  await page.route('**/api/build-graphs/resolve', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        mode: 'BUILD_OVERVIEW',
+        summary: '현재 구성에서 파워 여유를 확인해야 합니다.',
+        nodes: [],
+        edges: [],
+        focusNodeIds: [],
+        insights: [{ id: 'power-warning', status: 'WARN', title: '파워 여유 확인', description: '권장 출력 여유가 낮습니다.', relatedNodeIds: [] }],
+        toolResults: [{ tool: 'power', status: 'WARN', confidence: 'MEDIUM', summary: '권장 출력 여유가 낮습니다.' }]
+      })
+    });
+  });
+
+  await openHomeAsUser(page);
+
+  const summary = page.getByTestId('home-quote-summary');
+  await expect(summary).toContainText('3 / 8');
+  await expect(summary).toContainText('1,570,000원');
+  await expect(summary).toContainText('주의 확인');
+  await expect(summary).toContainText('파워 여유 확인');
+});
+
+test('shows a blocking validation state for a complete draft', async ({ page }) => {
+  const completeItems = categories.map((category, index) => ({
+    id: `draft-${category.toLowerCase()}`,
+    partId: `part-${category.toLowerCase()}`,
+    category,
+    name: category,
+    quantity: 1,
+    unitPriceAtAdd: 100000 + index * 10000,
+    currentPrice: 100000 + index * 10000,
+    lineTotal: 100000 + index * 10000
+  }));
+  await page.route('**/api/quote-drafts/current', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        id: 'draft-complete-fail',
+        status: 'ACTIVE',
+        name: '셀프 견적',
+        items: completeItems,
+        totalPrice: completeItems.reduce((sum, item) => sum + item.lineTotal, 0),
+        itemCount: completeItems.length
+      })
+    });
+  });
+  await page.route('**/api/build-graphs/resolve', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        mode: 'BUILD_OVERVIEW',
+        summary: '호환 실패 항목이 있습니다.',
+        nodes: [],
+        edges: [],
+        focusNodeIds: [],
+        insights: [{ id: 'size-fail', status: 'FAIL', title: '케이스 장착 불가', description: 'GPU 길이가 케이스 허용 범위를 넘습니다.', relatedNodeIds: [] }],
+        toolResults: [{ tool: 'size', status: 'FAIL', confidence: 'HIGH', summary: 'GPU 길이가 케이스 허용 범위를 넘습니다.' }]
+      })
+    });
+  });
+
+  await openHomeAsUser(page);
+
+  const summary = page.getByTestId('home-quote-summary');
+  await expect(summary).toContainText('8 / 8');
+  await expect(summary).toContainText('적용 불가');
+  await expect(summary).toContainText('케이스 장착 불가');
+});
+
+test('redirects the legacy requirements route to the focused home chat', async ({ page }) => {
+  await openHomeAsUser(page);
+  await page.goto('/requirements/new');
+
+  await expect(page).toHaveURL(/\/?assistant=open$/);
+  await expect(page.getByRole('textbox', { name: 'AI 챗봇에게 PC 사양 질문' })).toBeFocused();
 });

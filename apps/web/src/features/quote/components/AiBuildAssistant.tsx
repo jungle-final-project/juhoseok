@@ -6,6 +6,7 @@ import { useLockedPageScroll } from '../../../hooks/useHiddenPageScrollbar';
 import { AUTH_CHANGED_EVENT, ApiError, clearToken, getToken } from '../../../lib/api';
 import { AI_BUILD_ASSISTANT_CLOSE_EVENT, AI_BUILD_ASSISTANT_OPEN_EVENT, AI_BUILD_ASSISTANT_TOGGLE_EVENT, SUPPORT_CHAT_CLOSE_EVENT, SUPPORT_CHAT_OPEN_EVENT, setAiAssistantOpen, type AiAssistantOpenDetail } from '../../../lib/events';
 import { applyAiBuildToQuoteDraft, getCurrentQuoteDraft, putQuoteDraftItem } from '../../parts/partsApi';
+import type { QuoteDraft } from '../../parts/types';
 import {
   AI_ASSISTANT_SESSION_CHANGED_EVENT,
   PART_CATEGORY_LABELS,
@@ -25,13 +26,14 @@ import {
   type AiQuickReplyCommand,
   type AiRecommendedBuild,
   type AiToolResult,
-  type BuildGraphFocus
+  type BuildGraphFocus,
+  type BuildGraphResolveResponse
 } from '../aiSelection';
 import { buildChat, resolveBuildGraph } from '../quoteApi';
 
 type AiBuildAssistantProps = {
   surface?: 'home' | 'self-quote';
-  variant?: 'floating' | 'embedded';
+  variant?: 'floating' | 'embedded' | 'home';
 };
 
 type AiChatMessageSize = 'default' | 'large';
@@ -52,6 +54,7 @@ const COMMON_QUICK_PROMPTS = [
 ];
 
 const ASSISTANT_DESKTOP_QUERY = '(min-width: 768px)';
+const HOME_INLINE_QUERY = '(min-width: 1280px)';
 const CENTER_SCROLLBAR_TRACK_TOP = 8;
 const CENTER_SCROLLBAR_TRACK_BOTTOM = 12;
 const CENTER_SCROLLBAR_MIN_THUMB_HEIGHT = 32;
@@ -62,15 +65,23 @@ export function AiBuildAssistant({ surface = 'home', variant = 'floating' }: AiB
   const queryClient = useQueryClient();
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const centerMessagesScrollRef = useRef<HTMLDivElement | null>(null);
+  const homeDialogRef = useRef<HTMLElement | null>(null);
+  const homeInputRef = useRef<HTMLInputElement | null>(null);
+  const homeCompactInputRef = useRef<HTMLInputElement | null>(null);
+  const homeRestoreFocusRef = useRef<HTMLElement | null>(null);
   const centerScrollbarHideTimerRef = useRef<number | null>(null);
   const centerScrollbarVisibleRef = useRef(false);
   const isEmbedded = variant === 'embedded';
+  const isHome = variant === 'home';
   const [open, setOpen] = useState(isEmbedded);
   const [placement, setPlacement] = useState<NonNullable<AiAssistantOpenDetail['placement']>>('side');
-  const isPanelOpen = isEmbedded || open;
   const [isDesktopAssistant, setIsDesktopAssistant] = useState(() => (
     typeof window === 'undefined' ? true : window.matchMedia(ASSISTANT_DESKTOP_QUERY).matches
   ));
+  const [isHomeDesktop, setIsHomeDesktop] = useState(() => (
+    typeof window === 'undefined' ? true : window.matchMedia(HOME_INLINE_QUERY).matches
+  ));
+  const isPanelOpen = isEmbedded || (isHome && isHomeDesktop) || open;
   const [prompt, setPrompt] = useState('');
   const [session, setSession] = useState(() => readAssistantSession());
   const [isSending, setIsSending] = useState(false);
@@ -89,14 +100,27 @@ export function AiBuildAssistant({ surface = 'home', variant = 'floating' }: AiB
   // 직전 응답이 되묻기였다면 다음 전송에 원 요청을 에코해 서버가 두 문장을 합성하게 한다(1회 왕복).
   const [pendingClarification, setPendingClarification] = useState<{ originalMessage: string } | null>(null);
   const hasToken = Boolean(getToken());
-  useLockedPageScroll(open && placement === 'center');
+  useLockedPageScroll(open && (placement === 'center' || (isHome && !isHomeDesktop)));
   // 패널을 실제로 연 뒤에만 현재 견적(드래프트)을 미리 받는다. 전역 렌더라 로그인만으로
   // 모든 페이지에서 draft API가 선행되던 것을 없앤다. 완성/시뮬레이션 요청은 패널 open 시점에
   // 이미 prefetch돼 있어 체감 저하가 없고, 예산/미지원/명확화는 draft 없이 즉시 전송된다.
   const quoteDraftQuery = useQuery({
     queryKey: ['quote-draft', 'current'],
     queryFn: getCurrentQuoteDraft,
-    enabled: hasToken && isPanelOpen
+    enabled: hasToken && (isPanelOpen || isHome)
+  });
+  const homeGraphQuery = useQuery({
+    queryKey: [
+      'build-graph',
+      'home-quote-summary',
+      quoteDraftQuery.data?.updatedAt ?? null,
+      quoteDraftQuery.data?.items.map((item) => [item.partId, item.quantity]) ?? []
+    ],
+    queryFn: async () => {
+      if (!quoteDraftQuery.data?.items.length) return null;
+      return resolveBuildGraph({ source: 'QUOTE_DRAFT_CURRENT' });
+    },
+    enabled: isHome && hasToken && Boolean(quoteDraftQuery.data?.items.length)
   });
 
   useEffect(() => {
@@ -109,6 +133,49 @@ export function AiBuildAssistant({ surface = 'home', variant = 'floating' }: AiB
       mediaQuery.removeEventListener('change', handleChange);
     };
   }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const mediaQuery = window.matchMedia(HOME_INLINE_QUERY);
+    const handleChange = () => {
+      const matches = mediaQuery.matches;
+      setIsHomeDesktop(matches);
+      if (matches && isHome) {
+        setOpen(false);
+      }
+    };
+    handleChange();
+    mediaQuery.addEventListener('change', handleChange);
+    return () => {
+      mediaQuery.removeEventListener('change', handleChange);
+    };
+  }, [isHome]);
+
+  const rememberHomeTrigger = useCallback(() => {
+    if (document.activeElement instanceof HTMLElement) {
+      homeRestoreFocusRef.current = document.activeElement;
+    }
+  }, []);
+
+  const closeHomeDialog = useCallback(() => {
+    setOpen(false);
+    window.setTimeout(() => {
+      const focusTarget = homeCompactInputRef.current ?? homeRestoreFocusRef.current;
+      focusTarget?.focus();
+    }, 0);
+  }, []);
+
+  const closeAssistantPanel = useCallback(() => {
+    if (isHome) {
+      if (!isHomeDesktop) {
+        closeHomeDialog();
+      }
+      return;
+    }
+    if (!isEmbedded) {
+      setOpen(false);
+    }
+  }, [closeHomeDialog, isEmbedded, isHome, isHomeDesktop]);
 
   useEffect(() => {
     function resetCenteredConversation() {
@@ -127,13 +194,20 @@ export function AiBuildAssistant({ surface = 'home', variant = 'floating' }: AiB
       const detail = (event as CustomEvent<AiAssistantOpenDetail>).detail;
       const nextPlacement = detail?.placement ?? 'side';
       setPlacement(nextPlacement);
-      if (nextPlacement === 'center') {
+      if (nextPlacement === 'center' && !isHome) {
         resetCenteredConversation();
       }
-      if (!isDesktopAssistant) {
+      if ((isHome && !isHomeDesktop) || !isDesktopAssistant) {
         window.dispatchEvent(new Event(SUPPORT_CHAT_CLOSE_EVENT));
       }
-      setOpen(true);
+      if (isHome && !isHomeDesktop) {
+        rememberHomeTrigger();
+      }
+      if (!isHomeDesktop || !isHome) {
+        setOpen(true);
+      } else {
+        window.requestAnimationFrame(() => homeInputRef.current?.focus());
+      }
       if (detail?.prefill) {
         if (detail.autoSubmit) {
           setPendingSubmit(detail.prefill);
@@ -142,24 +216,38 @@ export function AiBuildAssistant({ surface = 'home', variant = 'floating' }: AiB
         }
       }
     };
-    const toggleAssistant = () => setOpen((current) => {
-      const nextOpen = !current;
-      if (nextOpen) {
-        setPlacement('side');
+    const toggleAssistant = () => {
+      if (isHome && isHomeDesktop) {
+        window.requestAnimationFrame(() => homeInputRef.current?.focus());
+        return;
       }
-      if (nextOpen && !isDesktopAssistant) {
-        window.dispatchEvent(new Event(SUPPORT_CHAT_CLOSE_EVENT));
-      }
-      return nextOpen;
-    });
-    const closeAssistant = () => {
-      if (!isEmbedded) {
-        setOpen(false);
-      }
+      setOpen((current) => {
+        const nextOpen = !current;
+        if (nextOpen) {
+          setPlacement('side');
+          if (isHome) {
+            rememberHomeTrigger();
+          }
+        }
+        if (nextOpen && !isDesktopAssistant) {
+          window.dispatchEvent(new Event(SUPPORT_CHAT_CLOSE_EVENT));
+        }
+        if (!nextOpen && isHome) {
+          window.setTimeout(() => {
+            (homeCompactInputRef.current ?? homeRestoreFocusRef.current)?.focus();
+          }, 0);
+        }
+        return nextOpen;
+      });
     };
+    const closeAssistant = () => closeAssistantPanel();
     const closeForSupportChat = () => {
-      if (!isDesktopAssistant) {
-        setOpen(false);
+      if ((isHome && !isHomeDesktop) || !isDesktopAssistant) {
+        if (isHome) {
+          closeHomeDialog();
+        } else {
+          setOpen(false);
+        }
       }
     };
     window.addEventListener(AI_BUILD_ASSISTANT_OPEN_EVENT, openAssistant);
@@ -172,15 +260,58 @@ export function AiBuildAssistant({ surface = 'home', variant = 'floating' }: AiB
       window.removeEventListener(AI_BUILD_ASSISTANT_CLOSE_EVENT, closeAssistant);
       window.removeEventListener(SUPPORT_CHAT_OPEN_EVENT, closeForSupportChat);
     };
-  }, [isDesktopAssistant, isEmbedded]);
+  }, [closeAssistantPanel, closeHomeDialog, isDesktopAssistant, isHome, isHomeDesktop, rememberHomeTrigger]);
 
   useEffect(() => {
-    const shouldReserveSpace = !isEmbedded && open && isDesktopAssistant && placement === 'side';
+    if (!isHome || isHomeDesktop || !open) return undefined;
+
+    const frameId = window.requestAnimationFrame(() => {
+      homeInputRef.current?.focus();
+    });
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        closeHomeDialog();
+        return;
+      }
+      if (event.key !== 'Tab') return;
+
+      const dialog = homeDialogRef.current;
+      if (!dialog) return;
+      const focusable = Array.from(dialog.querySelectorAll<HTMLElement>(
+        'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
+      )).filter((element) => !element.hasAttribute('hidden') && element.getAttribute('aria-hidden') !== 'true');
+      if (!focusable.length) {
+        event.preventDefault();
+        dialog.focus();
+        return;
+      }
+
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.cancelAnimationFrame(frameId);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [closeHomeDialog, isHome, isHomeDesktop, open]);
+
+  useEffect(() => {
+    const shouldReserveSpace = !isEmbedded && !isHome && open && isDesktopAssistant && placement === 'side';
     document.documentElement.classList.toggle('ai-assistant-open', shouldReserveSpace);
     return () => {
       document.documentElement.classList.remove('ai-assistant-open');
     };
-  }, [open, isDesktopAssistant, placement, isEmbedded]);
+  }, [open, isDesktopAssistant, placement, isEmbedded, isHome]);
 
   useEffect(() => {
     setAiAssistantOpen(!isEmbedded && open);
@@ -487,13 +618,79 @@ export function AiBuildAssistant({ surface = 'home', variant = 'floating' }: AiB
     } finally {
       setApplyingBuildId(null);
     }
-  }, [applyingBuildId, queryClient, navigate]);
+  }, [applyingBuildId, isEmbedded, navigate, queryClient]);
 
-  if (!isPanelOpen && isDesktopAssistant) {
+  function submitHomeCompact(event: FormEvent) {
+    event.preventDefault();
+    const nextPrompt = prompt.trim();
+    if (!nextPrompt || isSending) return;
+    rememberHomeTrigger();
+    setPlacement('side');
+    window.dispatchEvent(new Event(SUPPORT_CHAT_CLOSE_EVENT));
+    setOpen(true);
+    setPendingSubmit(nextPrompt);
+  }
+
+  if (isHome && !isHomeDesktop && !open) {
+    return (
+      <section
+        data-testid="home-ai-chat-compact"
+        aria-labelledby="home-ai-chat-compact-title"
+        className="rounded-xl border border-blue-100 bg-white p-4"
+      >
+        <div className="flex items-center gap-3">
+          <div className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-brand-blue text-white">
+            <Sparkles size={20} />
+          </div>
+          <div className="min-w-0">
+            <h2 id="home-ai-chat-compact-title" className="text-sm font-black text-commerce-ink">AI로 내 PC 견적 만들기</h2>
+            <p className="mt-0.5 text-xs font-semibold text-slate-600">예산과 용도를 말하면 호환성까지 함께 확인합니다.</p>
+          </div>
+        </div>
+
+        <div className="mt-4">
+          <HomeQuoteSummary
+            draft={quoteDraftQuery.data}
+            graph={homeGraphQuery.data ?? undefined}
+            isDraftLoading={quoteDraftQuery.isLoading}
+            isGraphLoading={homeGraphQuery.isLoading}
+            hasDraftError={quoteDraftQuery.isError}
+            hasGraphError={homeGraphQuery.isError}
+          />
+        </div>
+
+        <form onSubmit={submitHomeCompact} className="mt-4">
+          <label className="sr-only" htmlFor="home-ai-build-chat-compact-input">AI 챗봇에게 PC 사양 질문</label>
+          <div className="flex gap-2 rounded-lg border border-slate-200 bg-slate-50 p-1.5 focus-within:border-brand-blue focus-within:ring-4 focus-within:ring-blue-100">
+            <input
+              ref={homeCompactInputRef}
+              id="home-ai-build-chat-compact-input"
+              aria-label="AI 챗봇에게 PC 사양 질문"
+              value={prompt}
+              onChange={(event) => setPrompt(event.target.value)}
+              disabled={isSending}
+              placeholder="예: 200만원 게이밍 PC 추천해줘"
+              className="min-h-11 min-w-0 flex-1 bg-transparent px-3 text-sm font-medium text-slate-900 outline-none placeholder:text-slate-500"
+            />
+            <button
+              type="submit"
+              aria-label="질문 보내기"
+              disabled={!prompt.trim() || isSending}
+              className="grid h-11 w-11 shrink-0 place-items-center rounded-md bg-brand-blue text-white transition hover:bg-blue-700 disabled:bg-slate-300"
+            >
+              <Send size={18} />
+            </button>
+          </div>
+        </form>
+      </section>
+    );
+  }
+
+  if (!isHome && !isPanelOpen && isDesktopAssistant) {
     return null;
   }
 
-  if (!isPanelOpen) {
+  if (!isHome && !isPanelOpen) {
     return (
       <button
         type="button"
@@ -510,7 +707,7 @@ export function AiBuildAssistant({ surface = 'home', variant = 'floating' }: AiB
     );
   }
 
-  const isCenteredAssistant = !isEmbedded && placement === 'center';
+  const isCenteredAssistant = !isEmbedded && !isHome && placement === 'center';
   if (isCenteredAssistant) {
     const centeredMessages = session.messages.filter((message) => message.id !== 'ai-intro');
     const hasMessages = centeredMessages.length > 0;
@@ -534,16 +731,16 @@ export function AiBuildAssistant({ surface = 'home', variant = 'floating' }: AiB
             </button>
           </div>
         ) : null}
-        <label className="sr-only" htmlFor="ai-build-chat-input">AI에게 PC 견적 질문</label>
+        <label className="sr-only" htmlFor="ai-build-chat-input">AI 챗봇에게 PC 사양 질문</label>
         <div className="flex min-h-[78px] items-center gap-3 rounded-full border border-slate-200 bg-white px-5 py-3 shadow-[0_22px_70px_rgba(15,23,42,0.14)] focus-within:border-slate-400 focus-within:ring-4 focus-within:ring-slate-100">
           <input
             id="ai-build-chat-input"
-            aria-label="AI에게 PC 견적 질문"
+            aria-label="AI 챗봇에게 PC 사양 질문"
             value={prompt}
             onChange={(event) => setPrompt(event.target.value)}
             disabled={isSending}
             placeholder="예산, 용도, 원하는 게임을 입력해 주세요"
-            className="min-w-0 flex-1 bg-transparent px-3 text-[20px] font-medium leading-8 text-slate-900 outline-none placeholder:text-slate-400"
+            className="min-w-0 flex-1 bg-transparent px-3 text-[20px] font-medium leading-8 text-slate-900 outline-none placeholder:text-slate-500"
           />
           <button
             type="submit"
@@ -587,6 +784,10 @@ export function AiBuildAssistant({ surface = 'home', variant = 'floating' }: AiB
                   <div
                     ref={centerMessagesScrollRef}
                     data-testid="ai-chat-messages"
+                    role="log"
+                    aria-live="polite"
+                    aria-relevant="additions text"
+                    aria-busy={isSending}
                     className="scrollbar-hidden max-h-[calc(100dvh-14rem)] space-y-6 overflow-y-auto pb-4 pt-3"
                     onWheel={(event) => {
                       event.stopPropagation();
@@ -669,15 +870,24 @@ export function AiBuildAssistant({ surface = 'home', variant = 'floating' }: AiB
 
   const panelClassName = isEmbedded
     ? 'panel flex h-full min-h-[720px] flex-col overflow-hidden bg-[#f8fbff]'
+    : isHome
+    ? isHomeDesktop
+      ? 'flex h-[min(620px,calc(100dvh-7rem))] min-h-[520px] w-[420px] min-w-[420px] max-w-[420px] shrink-0 flex-col overflow-hidden rounded-xl border border-slate-200 bg-[#f8fbff]'
+      : 'fixed inset-0 z-50 flex h-dvh w-full flex-col overflow-hidden bg-[#f8fbff]'
     : isDesktopAssistant
     ? 'fixed inset-y-0 right-0 z-50 flex h-dvh w-[420px] flex-col overflow-hidden border-l border-slate-200 bg-[#f8fbff] shadow-2xl'
     : 'fixed bottom-4 right-3 z-50 w-[min(calc(100vw-1.5rem),460px)] overflow-hidden rounded-2xl border border-slate-200 bg-[#f8fbff] shadow-2xl';
-  const bodyClassName = `${isEmbedded || isDesktopAssistant ? 'min-h-0 flex-1' : 'max-h-[78vh]'} flex flex-col`;
+  const bodyClassName = `${isEmbedded || isHome || isDesktopAssistant ? 'min-h-0 flex-1' : 'max-h-[78vh]'} flex flex-col`;
 
   const panel = (
     <section
+      ref={isHome ? homeDialogRef : undefined}
       data-testid="ai-chatbot-panel"
       className={panelClassName}
+      role={isHome && !isHomeDesktop ? 'dialog' : undefined}
+      aria-modal={isHome && !isHomeDesktop ? true : undefined}
+      aria-label={isHome && !isHomeDesktop ? 'AI 견적 어시스턴트' : undefined}
+      tabIndex={isHome && !isHomeDesktop ? -1 : undefined}
     >
       <div className="border-b border-slate-200 bg-white px-4 py-3">
         <div className="flex items-center justify-between gap-3">
@@ -690,11 +900,11 @@ export function AiBuildAssistant({ surface = 'home', variant = 'floating' }: AiB
               <p className="truncate text-xs font-bold text-slate-500">{surface === 'home' ? '내부 견적 자산 기준 · 호환성 자동 체크' : '현재 견적 기준 · 부품 교체 자동 적용'}</p>
             </div>
           </div>
-          {!isEmbedded ? (
+          {!isEmbedded && !(isHome && isHomeDesktop) ? (
             <button
               type="button"
               aria-label="AI 견적 챗봇 닫기"
-              onClick={() => setOpen(false)}
+              onClick={closeAssistantPanel}
               className="grid h-9 w-9 place-items-center rounded-md border border-slate-200 bg-white text-slate-500 transition hover:border-slate-300 hover:text-commerce-ink focus:outline-none focus:ring-4 focus:ring-blue-100"
             >
               <X size={17} />
@@ -704,6 +914,18 @@ export function AiBuildAssistant({ surface = 'home', variant = 'floating' }: AiB
       </div>
 
       <div className={bodyClassName}>
+        {isHome ? (
+          <div className="border-b border-slate-100 bg-white px-4 py-3">
+            <HomeQuoteSummary
+              draft={quoteDraftQuery.data}
+              graph={homeGraphQuery.data ?? undefined}
+              isDraftLoading={quoteDraftQuery.isLoading}
+              isGraphLoading={homeGraphQuery.isLoading}
+              hasDraftError={quoteDraftQuery.isError}
+              hasGraphError={homeGraphQuery.isError}
+            />
+          </div>
+        ) : null}
         <div className="border-b border-slate-100 bg-[#f8fbff] px-4 py-3">
           <div className="mb-2 text-[11px] font-black text-slate-400">이렇게 물어보세요</div>
           <div className="flex flex-wrap gap-2">
@@ -720,7 +942,14 @@ export function AiBuildAssistant({ surface = 'home', variant = 'floating' }: AiB
           </div>
         </div>
 
-        <div data-testid="ai-chat-messages" className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-4">
+        <div
+          data-testid="ai-chat-messages"
+          role="log"
+          aria-live="polite"
+          aria-relevant="additions text"
+          aria-busy={isSending}
+          className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-4"
+        >
           {session.messages.map((message) => (
             <ChatMessage
               key={message.id}
@@ -761,19 +990,20 @@ export function AiBuildAssistant({ surface = 'home', variant = 'floating' }: AiB
           <label className="sr-only" htmlFor="ai-build-chat-input">AI 챗봇에게 PC 사양 질문</label>
           <div className="flex gap-2 rounded-full border border-slate-200 bg-slate-50 p-1.5 shadow-inner focus-within:border-brand-blue focus-within:ring-4 focus-within:ring-blue-100">
             <input
+              ref={isHome ? homeInputRef : undefined}
               id="ai-build-chat-input"
               aria-label="AI 챗봇에게 PC 사양 질문"
               value={prompt}
               onChange={(event) => setPrompt(event.target.value)}
               disabled={isSending}
               placeholder="PC 견적을 물어보세요..."
-              className="min-w-0 flex-1 bg-transparent px-3 text-sm font-medium text-slate-900 outline-none placeholder:text-slate-400"
+              className="min-w-0 flex-1 bg-transparent px-3 text-sm font-medium text-slate-900 outline-none placeholder:text-slate-500"
             />
             <button
               type="submit"
               aria-label="질문 보내기"
               disabled={!prompt.trim() || isSending}
-              className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-brand-blue text-white transition hover:bg-blue-700 disabled:bg-slate-300"
+              className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-brand-blue text-white transition hover:bg-blue-700 disabled:bg-slate-300"
             >
               <Send size={17} />
             </button>
@@ -788,6 +1018,117 @@ export function AiBuildAssistant({ surface = 'home', variant = 'floating' }: AiB
   );
 
   return panel;
+}
+
+function HomeQuoteSummary({
+  draft,
+  graph,
+  isDraftLoading,
+  isGraphLoading,
+  hasDraftError,
+  hasGraphError
+}: {
+  draft?: QuoteDraft;
+  graph?: BuildGraphResolveResponse | null;
+  isDraftLoading: boolean;
+  isGraphLoading: boolean;
+  hasDraftError: boolean;
+  hasGraphError: boolean;
+}) {
+  if (isDraftLoading) {
+    return (
+      <div data-testid="home-quote-summary" className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-3">
+        <div className="text-xs font-black text-slate-700">현재 견적을 불러오는 중입니다.</div>
+      </div>
+    );
+  }
+
+  if (hasDraftError) {
+    return (
+      <div data-testid="home-quote-summary" role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-3">
+        <div className="text-xs font-black text-amber-900">현재 견적 요약을 불러오지 못했습니다.</div>
+      </div>
+    );
+  }
+
+  if (!draft?.items.length) {
+    return (
+      <div data-testid="home-quote-summary" className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-3">
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-xs font-black text-slate-700">현재 견적 · 0 / 8</span>
+          <span className="text-xs font-black text-brand-blue">0원</span>
+        </div>
+        <p className="mt-1.5 text-xs font-semibold text-slate-600">아직 담긴 부품이 없습니다</p>
+      </div>
+    );
+  }
+
+  const supportedCategories = new Set(['CPU', 'MOTHERBOARD', 'RAM', 'GPU', 'STORAGE', 'PSU', 'CASE', 'COOLER']);
+  const categoryCount = new Set(
+    draft.items
+      .map((item) => item.category.toUpperCase())
+      .filter((category) => supportedCategories.has(category))
+  ).size;
+  const status = hasGraphError ? 'WARN' : graph ? highestGraphStatus(graph) : null;
+  const insight = hasGraphError
+    ? '검증 상태를 불러오지 못했습니다. 견적 화면에서 다시 확인해 주세요.'
+    : graph
+      ? highestGraphInsight(graph, status ?? 'PASS')
+      : '현재 구성의 호환성과 전력 여유를 확인하고 있습니다.';
+  const statusClassName = status === 'FAIL'
+    ? 'border-red-200 bg-red-50 text-red-800'
+    : status === 'WARN'
+      ? 'border-amber-200 bg-amber-50 text-amber-900'
+      : 'border-emerald-200 bg-emerald-50 text-emerald-800';
+
+  return (
+    <div data-testid="home-quote-summary" className="rounded-lg border border-blue-100 bg-blue-50 px-3 py-3">
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <div className="text-xs font-black text-blue-950">현재 견적 · {categoryCount} / 8</div>
+          <div className="mt-1 text-sm font-black text-brand-blue">{formatWon(draft.totalPrice)}</div>
+        </div>
+        {status ? (
+          <span
+            data-status={status}
+            aria-label={`검증 상태 ${status}`}
+            className={`rounded-md border px-2 py-1 text-[11px] font-black ${statusClassName}`}
+          >
+            {status === 'FAIL' ? '적용 불가' : status === 'WARN' ? '주의 확인' : '검증 완료'}
+          </span>
+        ) : (
+          <span className="rounded-md border border-blue-200 bg-white px-2 py-1 text-[11px] font-black text-blue-800">
+            {isGraphLoading ? '검증 중' : '확인 대기'}
+          </span>
+        )}
+      </div>
+      <p className="mt-2 line-clamp-2 text-xs font-semibold leading-5 text-blue-950">{insight}</p>
+    </div>
+  );
+}
+
+function highestGraphStatus(graph: BuildGraphResolveResponse): 'PASS' | 'WARN' | 'FAIL' {
+  const statuses = [
+    ...graph.toolResults.map((result) => result.status),
+    ...graph.insights.map((insight) => insight.status)
+  ];
+  if (statuses.includes('FAIL')) return 'FAIL';
+  if (statuses.includes('WARN')) return 'WARN';
+  return 'PASS';
+}
+
+function highestGraphInsight(graph: BuildGraphResolveResponse, status: 'PASS' | 'WARN' | 'FAIL') {
+  const insight = graph.insights.find((item) => item.status === status)
+    ?? graph.insights.find((item) => item.status === 'FAIL')
+    ?? graph.insights.find((item) => item.status === 'WARN')
+    ?? graph.insights[0];
+  if (insight) return `${insight.title} · ${insight.description}`;
+  const toolResult = graph.toolResults.find((item) => item.status === status) ?? graph.toolResults[0];
+  return toolResult?.summary ?? graph.summary;
+}
+
+function formatWon(value: number) {
+  return `${new Intl.NumberFormat('ko-KR').format(value)}원`;
 }
 
 // 서버가 현재 견적(드래프트) 문맥을 실제로 쓰는 요청만 draft를 먼저 확보한다.
@@ -1104,7 +1445,7 @@ function CompactBuildCard({
         type="button"
         onClick={() => onSelectBuild(build)}
         disabled={isApplyDisabled}
-        className={`${isLarge ? 'mt-4 min-h-14 gap-3 px-4 text-base' : 'mt-3 min-h-10 gap-2 px-3 text-xs'} flex w-full items-center justify-center rounded-full border border-blue-200 bg-white font-black text-brand-blue transition hover:border-brand-blue hover:bg-blue-50 focus:outline-none focus:ring-4 focus:ring-blue-100 disabled:border-slate-200 disabled:bg-slate-50 disabled:text-slate-400`}
+        className={`${isLarge ? 'mt-4 min-h-14 gap-3 px-4 text-base' : 'mt-3 min-h-10 gap-2 px-3 text-xs'} flex w-full items-center justify-center rounded-full border border-blue-200 bg-white font-black text-brand-blue transition hover:border-brand-blue hover:bg-blue-50 focus:outline-none focus:ring-4 focus:ring-blue-100 disabled:border-slate-200 disabled:bg-slate-50 disabled:text-blue-900 disabled:hover:border-slate-200 disabled:hover:bg-slate-50`}
       >
         <ShoppingCart size={isLarge ? 21 : 15} />
         {isApplyingThis ? '셀프 견적에 적용 중...' : '이 조합으로 셀프 견적 보기'}

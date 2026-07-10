@@ -77,7 +77,7 @@ MVP 기준 결정값:
 
 | 항목 | 내용 |
 |---|---|
-| 담당 화면 route | `/`, `/requirements/new`, `/builds/latest`, `/builds/:buildId`, `/builds/:buildId/change-part`, `/my/quotes`, `/login`, `/signup`, `/admin/build-graph-layouts`, `/auth/callback`(미구현 — Google OAuth 도입 시 활성화) |
+| 담당 화면 route | `/`, `/requirements/new`(레거시 홈 채팅 redirect), `/builds/latest`, `/builds/:buildId`, `/builds/:buildId/change-part`, `/my/quotes`, `/login`, `/signup`, `/admin/build-graph-layouts`, `/auth/callback`(미구현 — Google OAuth 도입 시 활성화) |
 | frontend files | `features/quote/**`, `features/auth/pages/**` |
 | backend packages | `build`, `requirement`, `user`, `auth` |
 | DB tables | `requirements`, `builds`, `build_items`, `users`, `user_auth_providers`, `refresh_tokens` |
@@ -160,7 +160,7 @@ XGBoost reranker는 Build Chat에서 shadow scoring만 수행하고, 홈 하단 
 | Route | 주 owner | 협업자 | 연결 API |
 |---|---|---|---|
 | `/` | 1번 | 2번 | `POST /api/ai/build-chat`, `POST /api/build-graphs/resolve`, `POST /api/parts/compatible-candidates`, `GET /api/quote-drafts/current`(챗봇이 견적 문맥 어휘에서 선조회), `PUT /api/quote-drafts/current/apply-ai-build`, `GET /api/recommendations/home-parts`, `POST /api/recommendation-events` |
-| `/requirements/new` | 1번 | 3번 | `POST /api/requirements/parse`, `POST /api/builds/recommend` |
+| `/requirements/new` | 1번 | 3번 | 레거시 호환 경로. 로그인 확인 후 `/?assistant=open`으로 replace redirect하며 API를 직접 호출하지 않음 |
 | `/builds/latest` | 1번 | 3번 | 프론트 세션 보관 AI 추천 조합 표시, `POST /api/build-graphs/resolve`, `POST /api/builds/from-chat` |
 | `/builds/:buildId` | 1번 | 2번, 3번 | `GET /api/builds/{id}`, `GET /api/rag/evidence/{id}` |
 | `/builds/:buildId/change-part` | 1번 | 2번 | `POST /api/builds/{id}/change-part`, `GET /api/parts` |
