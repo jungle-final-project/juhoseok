@@ -87,10 +87,10 @@ export type SlotBoardMounts = Partial<Record<PartCategory, SlotBoardMount>>;
 // 관리자 드래그 좌표는 콜아웃 카드에만 적용되고, 이 물리 위치는 바뀌지 않는다.
 export const SLOT_ISO_ART: Record<PartCategory, SlotIsoArt> = {
   CASE: { src: '/slot-board/photoreal/display/case.png', x: 69, y: 30, w: 20, h: 35.5, mount: 'fade', z: 1 },
-  MOTHERBOARD: { src: '/slot-board/photoreal/iso/motherboard-detailed.png', x: 15, y: 26.2, w: 57.5, h: 70.7, mount: 'fade', z: 2 },
+  MOTHERBOARD: { src: '/slot-board/photoreal/display/motherboard-detailed.png', x: 15, y: 26.2, w: 57.5, h: 70.7, mount: 'fade', z: 2 },
   CPU: { src: '/slot-board/photoreal/display/cpu.png', x: 31.2, y: 31.7, w: 15, h: 19, mount: 'drop', z: 3 },
   STORAGE: { src: '/slot-board/photoreal/display/ssd.png', x: 49.6, y: 48.9, w: 15, h: 17.3, mount: 'drop', z: 3 },
-  RAM: { src: '/slot-board/photoreal/iso/ram-detailed-topdown.png', x: 52.9, y: 29.8, w: 13.75, h: 14.3, mount: 'drop', z: 4 },
+  RAM: { src: '/slot-board/photoreal/display/ram-detailed-topdown.png', x: 52.9, y: 29.8, w: 13.75, h: 14.3, mount: 'drop', z: 4 },
   PSU: { src: '/slot-board/photoreal/display/psu.png', x: 66.6, y: 61.3, w: 20, h: 28.6, mount: 'slide', z: 4 },
   GPU: { src: '/slot-board/photoreal/display/gpu-pcie-perspective.png', x: 29.7, y: 48.9, w: 22.5, h: 26.2, mount: 'drop', z: 5 },
   COOLER: { src: '/slot-board/photoreal/display/cooler.png', x: 30.6, y: 25, w: 16.25, h: 26.3, mount: 'drop', z: 6 }
@@ -184,7 +184,7 @@ export const SLOT_CONFIGS: SlotConfig[] = [
   { category: 'RAM', label: 'RAM', glyph: '/slot-board/parts/ram.svg', miniSlots: 4, miniFillBy: 'quantity', mount: 'board', layout: { x: 68.75, y: 24, w: 16.25, h: 36 } },
   { category: 'GPU', label: 'GPU', glyph: '/slot-board/parts/gpu.svg', mount: 'board', layout: { x: 37.5, y: 62, w: 40, h: 16 } },
   { category: 'STORAGE', label: 'SSD', glyph: '/slot-board/parts/ssd.svg', miniSlots: 2, miniFillBy: 'quantity', mount: 'board', layout: { x: 80, y: 80, w: 15, h: 13 } },
-  { category: 'MOTHERBOARD', label: '메인보드', glyph: '/slot-board/photoreal/iso/motherboard-detailed.png', mount: 'board', layout: { x: 36.25, y: 84, w: 21, h: 11 } },
+  { category: 'MOTHERBOARD', label: '메인보드', glyph: '/slot-board/parts/motherboard.svg', mount: 'board', layout: { x: 36.25, y: 84, w: 21, h: 11 } },
   { category: 'COOLER', label: '쿨러', glyph: '/slot-board/parts/cooler.svg', mount: 'dock', layout: { x: 45, y: 2, w: 25, h: 16 } },
   { category: 'CASE', label: '케이스', glyph: '/slot-board/parts/case.svg', mount: 'dock', layout: { x: 1.25, y: 2, w: 30, h: 28 } },
   { category: 'PSU', label: '파워', glyph: '/slot-board/parts/psu.svg', mount: 'dock', layout: { x: 1.25, y: 66, w: 30, h: 30 } }
