@@ -479,6 +479,38 @@ test('toggles the slot board into 3D UI view and persists the selected mode', as
   await expect.poll(() => page.evaluate(() => localStorage.getItem('buildgraph.selfQuote.slotBoardVisualMode'))).toBe('motherboard');
 });
 
+test('uses loadable PNG component art for every mounted part in 3D UI', async ({ page }) => {
+  await loginAsUser(page);
+  await page.route('**/api/quote-drafts/current**', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(fullDraft) });
+  });
+  await page.route('**/api/parts**', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items: [], page: 0, size: 20, total: 0 }) });
+  });
+
+  await page.goto('/self-quote');
+  await page.getByRole('switch', { name: '3D UI 보기' }).click();
+
+  const expectedSources = {
+    CPU: '/slot-board/photoreal/display/cpu.png',
+    MOTHERBOARD: '/slot-board/photoreal/display/motherboard.png',
+    RAM: '/slot-board/fucking-hd/comram.png',
+    GPU: '/slot-board/fucking-hd/comgpu.png',
+    STORAGE: '/slot-board/photoreal/display/ssd.png',
+    PSU: '/slot-board/photoreal/display/psu.png',
+    CASE: '/slot-board/photoreal/display/case.png',
+    COOLER: '/slot-board/photoreal/display/cooler.png'
+  } as const;
+
+  for (const [category, expectedSource] of Object.entries(expectedSources)) {
+    const image = page.getByTestId(`iso-part-${category}`).locator('img');
+    await expect(image).toHaveAttribute('src', expectedSource);
+    await expect.poll(() => image.evaluate((element: HTMLImageElement) => (
+      element.complete && element.naturalWidth > 0 && element.naturalHeight > 0
+    ))).toBe(true);
+  }
+});
+
 test('aligns 3D slot cards into two equal rows', async ({ page }) => {
   await loginAsUser(page);
   await page.route('**/api/quote-drafts/current**', async (route) => {
