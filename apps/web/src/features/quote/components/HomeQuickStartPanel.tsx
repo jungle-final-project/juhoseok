@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { Briefcase, Code, Gamepad2, Video, type LucideIcon } from 'lucide-react';
+import { Briefcase, Check, Code, Gamepad2, Plus, Video, type LucideIcon } from 'lucide-react';
 import { getToken } from '../../../lib/api';
 import { openAiAssistant } from '../../../lib/events';
 import { getCurrentQuoteDraft } from '../../parts/partsApi';
@@ -47,6 +47,16 @@ const USAGE_PRESETS: UsagePreset[] = [
 ];
 
 const SUPPORTED_CATEGORIES = new Set(['CPU', 'MOTHERBOARD', 'RAM', 'GPU', 'STORAGE', 'PSU', 'CASE', 'COOLER']);
+const QUOTE_SLOTS = [
+  { category: 'CPU', label: 'CPU', image: '/slot-board/parts/cpu.svg' },
+  { category: 'MOTHERBOARD', label: '메인보드', image: '/slot-board/parts/motherboard.svg' },
+  { category: 'RAM', label: '메모리', image: '/slot-board/parts/ram.svg' },
+  { category: 'GPU', label: 'GPU', image: '/slot-board/parts/gpu.svg' },
+  { category: 'STORAGE', label: '저장장치', image: '/slot-board/parts/storage.svg' },
+  { category: 'PSU', label: '파워', image: '/slot-board/parts/psu.svg' },
+  { category: 'CASE', label: '케이스', image: '/slot-board/parts/case.svg' },
+  { category: 'COOLER', label: '쿨러', image: '/slot-board/parts/cooler.svg' }
+] as const;
 
 function chooseUsagePreset(preset: UsagePreset) {
   openAiAssistant({ placement: 'center', prefill: preset.prompt, autoSubmit: true });
@@ -75,7 +85,7 @@ export function HomeQuickStartPanel() {
     <section
       data-testid="home-quick-start-panel"
       aria-labelledby="home-quick-start-title"
-      className="flex h-[min(620px,calc(100dvh-7rem))] min-h-[520px] w-full flex-col overflow-hidden rounded-xl border border-slate-200 bg-[#f8fbff] p-5"
+      className="flex h-full min-h-[560px] w-full flex-col overflow-hidden rounded-xl border border-slate-200 bg-[#f8fbff] p-5"
     >
       {quoteDraftQuery.isLoading ? (
         <QuickStartLoading />
@@ -169,6 +179,7 @@ function HomeQuoteSummaryPanel({
       .map((item) => item.category.toUpperCase())
       .filter((category) => SUPPORTED_CATEGORIES.has(category))
   ).size;
+  const selectedCategories = new Set(draft.items.map((item) => item.category.toUpperCase()));
   const status = hasGraphError ? 'WARN' : graph ? highestGraphStatus(graph) : null;
   const insight = hasGraphError
     ? '검증 상태를 불러오지 못했습니다. 견적 화면에서 다시 확인해 주세요.'
@@ -183,30 +194,59 @@ function HomeQuoteSummaryPanel({
 
   return (
     <div data-testid="home-quote-summary-panel" className="flex flex-1 flex-col">
-      <h2 className="text-base font-black text-commerce-ink">내 견적</h2>
-      <p className="mt-1 text-sm font-semibold text-slate-600">담은 부품과 검증 상태를 확인하세요</p>
-
-      <div className="mt-5 rounded-lg border border-blue-100 bg-blue-50 px-4 py-4">
-        <div className="flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <div className="text-xs font-black text-blue-950">현재 견적 · {categoryCount} / 8</div>
-            <div className="mt-1 text-lg font-black text-brand-blue">{formatWon(draft.totalPrice)}</div>
-          </div>
-          {status ? (
-            <span
-              data-status={status}
-              aria-label={`검증 상태 ${status}`}
-              className={`rounded-md border px-2 py-1 text-[11px] font-black ${statusClassName}`}
-            >
-              {status === 'FAIL' ? '적용 불가' : status === 'WARN' ? '주의 확인' : '검증 완료'}
-            </span>
-          ) : (
-            <span className="rounded-md border border-blue-200 bg-white px-2 py-1 text-[11px] font-black text-blue-800">
-              {isGraphLoading ? '검증 중' : '확인 대기'}
-            </span>
-          )}
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h2 id="home-quick-start-title" className="text-base font-black text-commerce-ink">내 견적</h2>
         </div>
-        <p className="mt-2 line-clamp-2 text-xs font-semibold leading-5 text-blue-950">{insight}</p>
+        {status ? (
+          <span
+            data-status={status}
+            aria-label={`검증 상태 ${status}`}
+            className={`inline-flex shrink-0 items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-black ${statusClassName}`}
+          >
+            {status === 'PASS' ? <Check size={13} aria-hidden="true" /> : null}
+            {status === 'FAIL' ? '적용 불가' : status === 'WARN' ? '주의 확인' : '검증 완료'}
+          </span>
+        ) : (
+          <span className="shrink-0 rounded-md border border-blue-200 bg-white px-2 py-1 text-[11px] font-black text-blue-800">
+            {isGraphLoading ? '검증 중' : '확인 대기'}
+          </span>
+        )}
+      </div>
+
+      <div className="mt-4 rounded-lg border border-blue-100 bg-blue-50 px-4 py-3.5">
+        <div className="flex items-center justify-between gap-3">
+          <div className="text-xs font-black text-blue-950">부품 {categoryCount} / 8 담김</div>
+          <div className="text-xl font-black tabular-nums text-brand-blue">{formatWon(draft.totalPrice)}</div>
+        </div>
+        <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-blue-100" aria-label={`견적 완성도 ${categoryCount} / 8`}>
+          <div className="h-full rounded-full bg-brand-blue" style={{ width: `${(categoryCount / 8) * 100}%` }} />
+        </div>
+        <p className="sr-only">{insight}</p>
+      </div>
+
+        <div className="mt-4 grid flex-1 grid-cols-2 grid-rows-4 gap-2">
+          {QUOTE_SLOTS.map((slot) => {
+            const selected = selectedCategories.has(slot.category);
+            return (
+              <div
+                key={slot.category}
+                data-testid={`home-quote-slot-${slot.category.toLowerCase()}`}
+                className={`relative grid min-h-0 grid-rows-[1fr_auto] place-items-center overflow-hidden rounded-lg border px-3 pb-2 pt-3 ${selected ? 'border-slate-200 bg-white' : 'border-dashed border-slate-200 bg-slate-50/80'}`}
+              >
+                <span className={`absolute right-2 top-2 grid h-4 w-4 place-items-center rounded-full ${selected ? 'bg-emerald-500 text-white' : 'bg-blue-100 text-blue-700'}`}>
+                  {selected ? <Check size={11} strokeWidth={3} aria-hidden="true" /> : <Plus size={10} aria-hidden="true" />}
+                </span>
+                <img
+                  src={slot.image}
+                  alt=""
+                  className={`max-h-[46px] w-full object-contain transition-opacity ${selected ? 'opacity-100' : 'opacity-35 grayscale'}`}
+                />
+                <span className="mt-1 text-[11px] font-black leading-none text-commerce-ink">{slot.label}</span>
+                <span className="sr-only">{selected ? ' 선택됨' : ' 미선택'}</span>
+              </div>
+            );
+          })}
       </div>
 
       <div className="mt-4 flex flex-col gap-2">
@@ -218,16 +258,6 @@ function HomeQuoteSummaryPanel({
         </a>
       </div>
 
-      <div className="mt-auto pt-5 text-center text-xs font-bold text-slate-500">
-        나머지 부품도{' '}
-        <button
-          type="button"
-          onClick={() => openAiAssistant({ placement: 'center', prefill: '지금 견적 기준으로 나머지 부품 채워줘', autoSubmit: true })}
-          className="font-black text-brand-blue hover:underline focus:outline-none"
-        >
-          AI에게 맡겨보세요
-        </button>
-      </div>
     </div>
   );
 }

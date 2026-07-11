@@ -862,7 +862,11 @@ test('renders the option-one editorial home without search, ads, or fullpage sna
   await expect(page.getByRole('button', { name: '검색' })).toHaveCount(0);
   await expect(main.getByRole('img', { name: /조립 PC 광고/ })).toHaveCount(0);
   await expect(page.getByTestId('home-fullpage-scroll')).toHaveCount(0);
-  await expect(main.getByRole('heading', { name: 'AI 추천과 호환성 검증으로 믿을 수 있는 PC 견적을 만드세요' })).toBeVisible();
+  await expect(main.getByRole('heading', { name: '견적부터 AS까지 책임집니다' })).toBeVisible();
+  await expect(main.getByTestId('home-part-art')).toBeVisible();
+  await expect(main.getByRole('img', { name: '히어로 CPU 부품' })).toBeVisible();
+  await expect(main.getByRole('img', { name: '히어로 GPU 부품' })).toBeVisible();
+  await expect(main.getByRole('img', { name: '히어로 메인보드 구성도' })).toBeVisible();
   await expect(main.getByRole('button', { name: 'AI로 견적 만들기' })).toBeVisible();
   await expect(main.getByRole('link', { name: '직접 구성하기' })).toHaveAttribute('href', '/self-quote');
   for (const category of ['CPU', 'GPU', '메인보드', '메모리', '저장장치', '파워', '케이스', '쿨러']) {
@@ -874,7 +878,7 @@ test('renders the option-one editorial home without search, ads, or fullpage sna
   await expect(qhdRecommendationCard.getByText('2,293,000원')).toBeVisible();
   await expect(qhdRecommendationCard.getByRole('img', { name: /Home FRAME 4000D Case/ })).toBeVisible();
   await expect(qhdRecommendationCard.getByRole('button', { name: 'QHD 게이밍 추천팩 셀프 견적에 담기' })).toBeVisible();
-  await expect(main.getByRole('heading', { name: '인기 부품 랭킹' })).toBeVisible();
+  await expect(main.getByRole('heading', { name: '추천하는 부품' })).toBeVisible();
   await expect(main.getByRole('img', { name: /Home RTX 5070 GPU/ })).toBeVisible();
   const firstPartCard = main.getByRole('link', { name: '인기 부품 1번 보기' });
   await expect(firstPartCard.getByText('벤치마크 점수 포함')).toBeVisible();
@@ -2094,7 +2098,7 @@ test('keeps the unified home usable on mobile width', async ({ page }) => {
   await openHomeAsUser(page);
   const main = page.getByRole('main');
 
-  await expect(main.getByRole('heading', { name: 'AI 추천과 호환성 검증으로 믿을 수 있는 PC 견적을 만드세요' })).toBeVisible();
+  await expect(main.getByRole('heading', { name: '견적부터 AS까지 책임집니다' })).toBeVisible();
   await expect(page.getByTestId('home-quick-start-panel')).toBeVisible();
   const quickStartBounds = await page.getByTestId('home-quick-start-panel').boundingBox();
   expect(quickStartBounds?.y).toBeLessThan(844);
@@ -2189,6 +2193,12 @@ test('summarizes a partial draft and its highest-priority warning', async ({ pag
   await expect(summary).toContainText('1,570,000원');
   await expect(summary).toContainText('주의 확인');
   await expect(summary).toContainText('파워 여유 확인');
+    await expect(summary.getByTestId('home-quote-slot-cpu').getByText('CPU', { exact: true })).toBeVisible();
+    await expect(summary.getByTestId('home-quote-slot-motherboard').getByText('메인보드', { exact: true })).toBeVisible();
+    await expect(summary.getByTestId('home-quote-slot-ram').getByText('메모리', { exact: true })).toBeVisible();
+    await expect(summary.getByTestId('home-quote-slot-gpu').getByText('GPU', { exact: true })).toBeVisible();
+    await expect(summary.getByTestId('home-quote-slot-motherboard')).toContainText('미선택');
+  await expect(summary.getByTestId('home-quote-slot-case')).toContainText('미선택');
 });
 
 test('shows a blocking validation state for a complete draft', async ({ page }) => {

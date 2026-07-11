@@ -414,34 +414,52 @@ export function HomePage() {
     <div className="screen-shell modern-home-screen min-h-screen">
       <AppHeader />
       <main id="main-content" className="modern-home-main mx-auto w-full max-w-[1320px] px-4 pb-20 pt-8 sm:px-6 lg:px-8 xl:px-0">
-        <section className="modern-home-hero grid items-stretch gap-6 xl:grid-cols-[minmax(0,1fr)_420px]">
-          <div className="modern-home-intro flex min-h-[620px] flex-col justify-center rounded-xl border border-blue-100 bg-[#f7fbff] p-6 sm:p-8 lg:p-10">
-            <div className="inline-flex items-center gap-2 text-sm font-bold text-brand-blue">
-              <ShieldCheck size={18} aria-hidden="true" />
-              검증된 근거로 완성하는 스마트한 PC
-            </div>
-            <h1 className="mt-6 max-w-[18ch] text-3xl font-black leading-tight tracking-[-0.03em] text-commerce-ink sm:text-4xl">
-              AI 추천과 호환성 검증으로 믿을 수 있는 PC 견적을 만드세요
-            </h1>
-            <p className="mt-5 max-w-[58ch] text-base leading-7 text-slate-600">
-              예산과 용도를 편하게 말하면 실제 부품 데이터에서 조합을 찾고, 호환성·전력·규격·가격 근거를 함께 확인합니다.
-            </p>
-            <div className="mt-8 flex flex-col gap-3 sm:flex-row">
+        <section className="modern-home-hero grid items-stretch gap-6 rounded-xl border border-slate-200 bg-white/80 p-4 sm:p-6 xl:grid-cols-[minmax(0,1fr)_420px]">
+          <div className="modern-home-intro relative flex min-h-[560px] flex-col justify-center overflow-hidden rounded-xl border border-blue-100 bg-[#f7fbff] p-6 sm:p-8 lg:p-10">
+            <div className="relative z-10 max-w-[340px]">
+              <div className="inline-flex items-center gap-2 text-sm font-bold text-brand-blue">
+                <ShieldCheck size={18} aria-hidden="true" />
+                견적 · 검증 · AS
+              </div>
+              <h1 className="mt-6 max-w-[10ch] text-3xl font-black leading-[1.08] tracking-[-0.03em] text-commerce-ink sm:text-4xl">
+                견적부터 AS까지 책임집니다
+              </h1>
+
+              <div className="mt-8 flex flex-col gap-3 sm:flex-row">
               <button
                 type="button"
                 onClick={() => openAiAssistant({ placement: 'side' })}
-                className="inline-flex min-h-12 items-center justify-center gap-2 rounded-lg bg-commerce-ink px-6 text-sm font-black text-white transition hover:bg-brand-blue focus:outline-none focus:ring-4 focus:ring-blue-100"
+                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-commerce-ink px-5 text-sm font-black text-white transition hover:bg-brand-blue focus:outline-none focus:ring-4 focus:ring-blue-100"
               >
                 <Bot size={18} aria-hidden="true" />
                 AI로 견적 만들기
               </button>
               <Link
                 to="/self-quote"
-                className="inline-flex min-h-12 items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-6 text-sm font-black text-commerce-ink transition hover:border-commerce-ink focus:outline-none focus:ring-4 focus:ring-blue-100"
+                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-5 text-sm font-black text-commerce-ink transition hover:border-commerce-ink focus:outline-none focus:ring-4 focus:ring-blue-100"
               >
                 직접 구성하기
                 <ArrowRight size={17} aria-hidden="true" />
               </Link>
+              </div>
+            </div>
+
+            <div data-testid="home-part-art" className="pointer-events-none absolute inset-y-0 right-0 hidden w-[58%] sm:block" aria-hidden="false">
+              <img
+                src="/slot-board/iso-hd/cpu.svg"
+                alt="히어로 CPU 부품"
+                className="absolute right-[44%] top-[9%] w-[88px] drop-shadow-[0_14px_18px_rgba(15,23,42,0.16)] lg:w-[104px]"
+              />
+              <img
+                src="/slot-board/iso-hd/gpu.svg"
+                alt="히어로 GPU 부품"
+                className="absolute right-[8%] top-[14%] w-[230px] drop-shadow-[0_16px_20px_rgba(15,23,42,0.18)] lg:w-[270px]"
+              />
+              <img
+                src="/slot-board/iso/scene-board.svg"
+                alt="히어로 메인보드 구성도"
+                className="absolute bottom-[6%] right-[5%] w-[330px] opacity-90 drop-shadow-[0_18px_22px_rgba(37,99,235,0.12)] lg:w-[390px]"
+              />
             </div>
           </div>
 

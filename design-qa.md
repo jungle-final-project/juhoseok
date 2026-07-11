@@ -1,27 +1,52 @@
-# BuildGraph 홈 UI 디자인 QA
+# Home hero design QA
 
-- 기준 이미지: `/Users/juhoseok/.codex/generated_images/019f4bc4-33a1-72b2-a7da-9da520d800ab/exec-64b76d2d-3a73-4e72-a461-b12abe44088d.png`
-- 구현 화면: `http://127.0.0.1:5190/`
-- 검수 뷰포트: 데스크톱 `1440×1024`, 모바일 `390×844`
-- 검수 상태: 로그인 사용자, 부분 견적 `6/8`, 총액 `2,104,000원`, Build Graph `WARN`
+- Source visual truth: `/var/folders/zz/plh2wmr116j7kc0xybjxq9340000gn/T/codex-clipboard-72f48a7f-6b9e-4c65-95aa-247f087e34ac.png`
+- Implementation screenshot: `/tmp/buildgraph-home-trace-v4/resources/page@af84b56b135b6b0109c1f9b735251081-1783756212450.jpeg`
+- Viewport: desktop Chromium, 1280 × 720 trace capture
+- State: authenticated user with a partial 3/8 quote and WARN graph result
 
-## 비교 결과
+## Full-view comparison evidence
 
-참조안과 구현 화면을 같은 비교 입력에 배치해 레이아웃, 타이포그래피, 색상, 표면, 아이콘, 콘텐츠 순서와 반응형 상태를 확인했다.
+The final implementation matches the selected composition: a pale-blue product canvas on the left, a fixed-width quote slot board on the right, floating CPU/GPU artwork above a motherboard scene, a compact two-line promise, and two CTAs. The right panel uses the same 2 × 4 visual slot rhythm, progress summary, and bottom continuation action as the source.
 
-- 구조: 네이비/블루 정체성을 유지한 헤더, 소개 영역, 420px AI 채팅, 8개 카테고리, 추천 조합, 인기 부품, 검증 근거 순서를 유지한다.
-- 콘텐츠 밀도: 첫 구현의 720px 히어로/채팅이 추천 영역을 과도하게 아래로 미는 문제를 발견해 620px로 줄였다. 최종 1440×1024 화면에서 카테고리와 추천 섹션 제목이 함께 보인다.
-- 모바일 핵심 흐름: 첫 구현에서는 간단 AI 입력이 `y=902.5px`로 첫 화면 밖에 있었다. 390px 화면에서 AI 견적 요약과 입력을 소개 영역보다 먼저 배치하도록 수정했다.
-- 반응형: 390×844에서 문서 가로 넘침이 없고, 채팅 전송 시 전체 화면 `dialog`로 전환된다. 닫기 후 간단 입력으로 포커스가 복귀한다.
-- 접근성: 채팅 메시지는 `role="log"`와 `aria-live="polite"`를 사용한다. 입력/전송/닫기 이름, 모바일 포커스 트랩, Escape, 포커스 복귀와 44px 전송 버튼을 확인했다.
-- 상태 표현: 빈 견적, 부분 견적, 완성 견적, PASS/WARN/FAIL 우선 상태와 대표 insight를 구분한다. 자연어 변경·시뮬레이션·RAM/SSD 직접 추가 정책은 기존 상호작용을 유지한다.
-- 이미지/아이콘: 제품 이미지는 API 자산과 기존 래스터 fallback을 사용하고, 인터페이스 아이콘은 Lucide 한 계열로 통일했다. 새 CSS 아트·수제 SVG 대체물은 추가하지 않았다.
-- 자동 디자인 검사: 이번에 변경한 TSX 파일은 결정론 검사에서 경고가 없다. `index.css` 상단의 기존 디자인 토큰/전환 경고 18건은 이번 홈 스타일 블록 이전의 기존 코드이며 사용자 작업을 보존하기 위해 범위 밖으로 유지했다.
+## Focused region comparison evidence
 
-## 수정 이력
+The captured first viewport is focused on the complete hero. Product silhouettes, status markers, slot imagery, headline wrapping, button spacing, panel boundaries, and the eight always-visible part labels are all legible without an additional crop.
 
-1. 데스크톱 pass 1: 히어로와 채팅이 너무 높아 핵심 추천이 첫 화면에서 보이지 않음 → 높이와 공백 축소.
-2. 모바일 pass 1: AI 요약/입력이 소개·근거 아래로 밀림 → 640px 미만에서 AI compact 영역을 우선 배치.
-3. 최종 pass: 데스크톱 1440×1024와 모바일 390×844에서 구조, 상태, 오버플로, 전체 화면 채팅, 포커스 복귀 확인.
+## Required fidelity surfaces
+
+- Fonts and typography: the existing Korean sans stack and heavy two-line headline reproduce the source hierarchy without introducing a new font dependency.
+- Spacing and layout rhythm: the outer frame, 1fr/420px split, left-centered content, floating right-side artwork, and dense quote panel match the reference proportions.
+- Colors and visual tokens: existing ink, commerce blue, pale-blue surfaces, semantic green/amber states, and slate borders remain consistent with the product design system.
+- Image quality and asset fidelity: CPU, GPU, motherboard scene, and all eight slot images reuse the repository's production slot-board SVG assets. No CSS drawings or placeholder art were introduced.
+- Slot identification: every image has a persistent `CPU`, `메인보드`, `메모리`, `GPU`, `저장장치`, `파워`, `케이스`, or `쿨러` label. Only the image and state marker are muted for unselected parts, so the category name remains readable.
+- Copy and content: `견적 · 검증 · AS`, `견적부터 AS까지 책임집니다`, the two primary actions, quote count, total, and continuation action match the selected direction.
+
+## Findings
+
+- No actionable P0, P1, or P2 mismatch remains.
+- The reference shows a PASS 6/8 quote while the fixture shows WARN 3/8. Status color, count, progress, and selected slots intentionally reflect live data rather than hardcoded reference values.
+- Mock product-image requests below the hero may report expected `example.test` resolution errors. The hero uses local repository assets and produces no asset errors.
+
+## Comparison history
+
+1. Initial pass preserved an extra AI-completion link below the quote action, producing denser action hierarchy than the reference.
+2. Removed the extra link and recaptured the same authenticated quote state.
+3. Final comparison found no remaining P0/P1/P2 mismatch.
+4. Added visible category labels below all eight part images and verified selected and unselected states in Chromium.
+
+## Implementation checklist
+
+- [x] Match the selected desktop hero composition
+- [x] Reuse production part artwork
+- [x] Preserve working AI and self-quote actions
+- [x] Render live progress and all eight slots
+- [x] Keep all eight part categories identifiable without relying on image recognition
+- [x] Preserve semantic PASS/WARN/FAIL presentation
+- [x] Verify production build and the full home test suite
+
+## Follow-up polish
+
+- P3: a future viewport-specific art crop could slightly enlarge the motherboard scene on very wide monitors.
 
 final result: passed
