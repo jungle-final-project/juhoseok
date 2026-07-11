@@ -468,6 +468,57 @@ background:
   opacity: 1;
 }
 
+/* AI 부품 위치 강조: 선택/호환 상태와 분리된 읽기 전용 시각 상태다. */
+.slot-board-focus-scope[data-ai-focus-active='true'][data-ai-focus-motherboard='false'] > svg,
+.slot-board-focus-scope[data-ai-focus-active='true'][data-ai-focus-motherboard='false'] > [data-testid='slot-board-motherboard-art'],
+.slot-board-focus-scope[data-ai-focus-active='true'][data-ai-focus-motherboard='false'] > [data-testid='slot-board-motherboard-highlight'] {
+  opacity: 0.3;
+  filter: grayscale(1) saturate(0.1);
+  transition: opacity 180ms ease, filter 180ms ease;
+}
+
+.slot-board-focus-scope:not([data-visual-mode='fused']) [data-ai-dimmed='true'],
+.slot-board-focus-scope[data-visual-mode='fused'] [data-testid='slot-board-mobile-slots'] [data-ai-dimmed='true'] {
+  opacity: 0.18;
+  filter: grayscale(1) saturate(0.08) brightness(0.82);
+  transition: opacity 180ms ease, filter 180ms ease;
+}
+
+.slot-board-focus-scope:not([data-visual-mode='fused']) [data-ai-spotlight='true'],
+.slot-board-focus-scope[data-visual-mode='fused'] [data-testid='slot-board-mobile-slots'] [data-ai-spotlight='true'] {
+  opacity: 1;
+  outline: 2px solid rgba(37, 99, 235, 0.92);
+  outline-offset: 2px;
+  filter: drop-shadow(0 0 10px rgba(37, 99, 235, 0.5));
+  animation: slot-board-ai-focus-pulse 700ms ease-out 1;
+}
+
+.slot-board-focus-scope .iso-part[data-ai-dimmed='true'] {
+  opacity: 0.16;
+  filter: grayscale(1) saturate(0.08) brightness(0.75);
+}
+
+.slot-board-focus-scope .iso-part[data-ai-spotlight='true'] {
+  opacity: 1;
+  outline: 0;
+  filter:
+    drop-shadow(0 6px 16px rgba(37, 99, 235, 0.58))
+    drop-shadow(0 0 8px rgba(37, 99, 235, 0.82));
+}
+
+@keyframes slot-board-ai-focus-pulse {
+  0% { outline-color: rgba(37, 99, 235, 0.25); filter: drop-shadow(0 0 0 rgba(37, 99, 235, 0)); }
+  55% { outline-color: rgba(37, 99, 235, 1); filter: drop-shadow(0 0 15px rgba(37, 99, 235, 0.7)); }
+  100% { outline-color: rgba(37, 99, 235, 0.92); filter: drop-shadow(0 0 10px rgba(37, 99, 235, 0.5)); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .slot-board-focus-scope:not([data-visual-mode='fused']) [data-ai-spotlight='true'],
+  .slot-board-focus-scope[data-visual-mode='fused'] [data-testid='slot-board-mobile-slots'] [data-ai-spotlight='true'] {
+    animation: none;
+  }
+}
+
 .iso-part-img {
   transition: filter 0.25s ease;
 }
@@ -1520,5 +1571,89 @@ body.fp-viewing-popular-parts .home-fullpage-shell .fullpage-wrapper {
     transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
+  }
+}
+
+/* 성능 패널 모션: 값이 어디서 어디로 변했는지 눈으로 따라가게 한다. 신규 의존성 없이 CSS keyframes만 사용한다. */
+
+/* 후보 선택 팝오버: 콤보 아래에서 가볍게 떠오른다 — 과한 슬라이드 금지. */
+@keyframes perf-popover-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.perf-popover-in {
+  animation: perf-popover-in 150ms ease-out;
+}
+
+/* 비교 블록(범위 바·비용 대비 효과) 등장: 살짝 아래에서 떠오른다. */
+@keyframes perf-block-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.perf-block-in {
+  animation: perf-block-in 300ms ease-out both;
+}
+
+/* 수평 바: 마운트 시 0→목표 폭으로 자라고, 이후 값 변화는 transition으로 따라간다. */
+@keyframes perf-bar-grow {
+  from {
+    width: 0;
+  }
+}
+
+.perf-bar-grow {
+  animation: perf-bar-grow 500ms ease-out backwards;
+  transition: width 500ms ease-out, left 500ms ease-out;
+}
+
+/* 두 줄 바의 스태거: 기존 줄 먼저, 변경(또는 성능) 줄이 120ms 늦게. */
+.perf-bar-stagger {
+  animation-delay: 120ms;
+}
+
+/* 델타 배지: 범위 바가 자란 뒤 스케일 팝인(비교 진입 시퀀스의 마지막 박자). */
+@keyframes perf-pop-in {
+  0% {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(1.1);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.perf-pop-in {
+  animation: perf-pop-in 240ms cubic-bezier(0.34, 1.4, 0.64, 1) 680ms backwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .perf-popover-in,
+  .perf-block-in,
+  .perf-bar-grow,
+  .perf-pop-in {
+    animation: none;
+  }
+
+  .perf-bar-grow {
+    transition: none;
   }
 }

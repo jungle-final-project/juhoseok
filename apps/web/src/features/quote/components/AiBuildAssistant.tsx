@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { BarChart3, Bot, CheckCircle2, Send, ShoppingCart, Sparkles, X } from 'lucide-react';
 import { useLockedPageScroll } from '../../../hooks/useHiddenPageScrollbar';
 import { AUTH_CHANGED_EVENT, ApiError, clearToken, getToken } from '../../../lib/api';
-import { AI_BUILD_ASSISTANT_CLOSE_EVENT, AI_BUILD_ASSISTANT_OPEN_EVENT, AI_BUILD_ASSISTANT_TOGGLE_EVENT, SUPPORT_CHAT_CLOSE_EVENT, SUPPORT_CHAT_OPEN_EVENT, setAiAssistantOpen, type AiAssistantOpenDetail } from '../../../lib/events';
+import { AI_BUILD_ASSISTANT_CLOSE_EVENT, AI_BUILD_ASSISTANT_OPEN_EVENT, AI_BUILD_ASSISTANT_TOGGLE_EVENT, SUPPORT_CHAT_CLOSE_EVENT, SUPPORT_CHAT_OPEN_EVENT, requestPerfCompare, setAiAssistantOpen, type AiAssistantOpenDetail } from '../../../lib/events';
 import { applyAiBuildToQuoteDraft, getCurrentQuoteDraft, putQuoteDraftItem } from '../../parts/partsApi';
 import type { QuoteDraft } from '../../parts/types';
 import {
@@ -22,18 +22,21 @@ import {
   saveAssistantSession,
   saveSelectedAiBuild,
   type AiChatMessage,
+  type AiBoardFocus,
   type AiPerformanceSimulation,
   type AiQuickReplyCommand,
   type AiRecommendedBuild,
   type AiToolResult,
   type BuildGraphFocus,
-  type BuildGraphResolveResponse
+  type BuildGraphResolveResponse,
+  type PartCategory
 } from '../aiSelection';
 import { buildChat, resolveBuildGraph } from '../quoteApi';
 
 type AiBuildAssistantProps = {
   surface?: 'home' | 'self-quote';
   variant?: 'floating' | 'embedded' | 'home';
+  onBoardFocus?: (focus: AiBoardFocus) => void;
 };
 
 type AiChatMessageSize = 'default' | 'large';
@@ -60,7 +63,7 @@ const CENTER_SCROLLBAR_TRACK_BOTTOM = 12;
 const CENTER_SCROLLBAR_MIN_THUMB_HEIGHT = 32;
 const CENTER_SCROLLBAR_HIDE_DELAY_MS = 700;
 
-export function AiBuildAssistant({ surface = 'home', variant = 'floating' }: AiBuildAssistantProps) {
+export function AiBuildAssistant({ surface = 'home', variant = 'floating', onBoardFocus }: AiBuildAssistantProps) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
@@ -471,8 +474,15 @@ export function AiBuildAssistant({ surface = 'home', variant = 'floating' }: AiB
         message: nextPrompt,
         currentBuilds: recentBuildsForChatContext(baseSession),
         currentQuoteDraft,
+        uiContext: surface === 'self-quote'
+          ? { surface: 'SELF_QUOTE', capabilities: ['BOARD_PART_FOCUS'] }
+          : { surface: 'HOME', capabilities: [] },
         clarificationContext: pendingClarification ?? undefined
       });
+      const boardFocus = normalizeBoardFocus(response.boardFocus);
+      if (boardFocus && onBoardFocus) {
+        onBoardFocus(boardFocus);
+      }
       setPendingClarification(
         response.clarification?.originalMessage
           ? { originalMessage: response.clarification.originalMessage }
@@ -1134,6 +1144,18 @@ function formatWon(value: number) {
   return `${new Intl.NumberFormat('ko-KR').format(value)}원`;
 }
 
+function normalizeBoardFocus(value: AiBoardFocus | null | undefined): AiBoardFocus | null {
+  if (!value || value.type !== 'PART_LOCATION') return null;
+  const categories = value.categories.filter((category): category is PartCategory => category in PART_CATEGORY_LABELS);
+  const uniqueCategories = [...new Set(categories)];
+  if (uniqueCategories.length === 0) return null;
+  return {
+    type: 'PART_LOCATION',
+    categories: uniqueCategories,
+    label: value.label || `${uniqueCategories.map((category) => PART_CATEGORY_LABELS[category]).join(' · ')} 위치`
+  };
+}
+
 // 서버가 현재 견적(드래프트) 문맥을 실제로 쓰는 요청만 draft를 먼저 확보한다.
 // 백엔드 BuildChatIntentRouter의 시뮬레이션/견적완성 판정 어휘와 맞춘다.
 function needsDraftContext(prompt: string) {
@@ -1380,6 +1402,10 @@ function MiniBar({ value, max, className, size = 'default' }: { value?: number |
   );
 }
 
+// 변경 미리보기 → 성능 패널 비교 연동을 이미 보낸 빌드 — 채팅을 다시 열어 과거 카드가
+// 재마운트될 때 옛 비교가 다시 켜지지 않도록 빌드 단위로 1회만 발행한다.
+const perfCompareNotifiedBuildIds = new Set<string>();
+
 function CompactBuildCard({
   build,
   onSelectBuild,
@@ -1395,6 +1421,20 @@ function CompactBuildCard({
   // 적용은 여전히 build 전체(items 전량)로 하므로 나머지 부품이 삭제되지 않는다.
   const isEditPreview = build.label === '변경 미리보기' && build.appliedPartCategories.length > 0;
   const changedItems = build.items.filter((item) => build.appliedPartCategories.includes(item.category));
+
+  // CPU/GPU 변경 미리보기가 그려지면 셀프견적 성능 패널의 교체 비교도 함께 켠다(이벤트 발행만 — 디자인 불변).
+  useEffect(() => {
+    if (!isEditPreview || perfCompareNotifiedBuildIds.has(build.id)) return;
+    const changed = changedItems.find((item) => (item.category === 'CPU' || item.category === 'GPU') && item.partId);
+    if (!changed) return;
+    perfCompareNotifiedBuildIds.add(build.id);
+    requestPerfCompare({
+      category: changed.category as 'CPU' | 'GPU',
+      partId: changed.partId,
+      name: changed.name,
+      price: changed.price
+    });
+  }, [build.id, isEditPreview, changedItems]);
   const primaryItems = isEditPreview && changedItems.length > 0 ? changedItems : build.items.slice(0, 5);
   const isLarge = size === 'large';
   // 이 카드가 적용 중이면 로딩 표시, 다른 카드가 적용 중이면 클릭이 조용히 무시되지 않도록 함께 비활성화한다.

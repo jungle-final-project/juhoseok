@@ -293,6 +293,8 @@ test('renders 8 empty slots on the slot board without the legacy list workspace'
   await expect(page.getByRole('heading', { name: '셀프 견적 · 구성 관계도' })).toBeVisible();
   const board = page.getByTestId('slot-board');
   await expect(board).toBeVisible();
+  // 슬롯 카드 8개는 실장도 보기에서 검증한다(기본 배치도는 배치판 아트 + 클릭 영역).
+  await page.getByRole('radio', { name: '실장도' }).click();
   for (const category of ['CPU', 'MOTHERBOARD', 'RAM', 'GPU', 'STORAGE', 'PSU', 'CASE', 'COOLER']) {
     await expect(page.getByTestId(`slot-${category}`)).toBeVisible();
   }
@@ -313,6 +315,176 @@ test('renders 8 empty slots on the slot board without the legacy list workspace'
   await expect(page.getByTestId('graph-flow-canvas')).toHaveCount(0);
 });
 
+test('AI part location focus spotlights all 8 categories across fused, motherboard, and 3D views', async ({ page }) => {
+  await loginAsUser(page);
+  await page.addInitScript(() => {
+    localStorage.setItem('buildgraph.authUser', JSON.stringify({
+      id: 'user-board-focus',
+      email: 'user@example.com',
+      name: 'Board Focus User',
+      role: 'USER'
+    }));
+  });
+  const draftMutationMethods: string[] = [];
+  const buildChatBodies: Array<Record<string, unknown>> = [];
+  const focusCases = [
+    { category: 'CPU', prompt: 'CPU 위치가 어디 있어?' },
+    { category: 'MOTHERBOARD', prompt: '메인보드 위치 표시해줘' },
+    { category: 'RAM', prompt: '램 위치가 어디 있어?' },
+    { category: 'GPU', prompt: '그래픽카드가 어디 달려 있어?' },
+    { category: 'STORAGE', prompt: 'M.2 슬롯 어디야?' },
+    { category: 'PSU', prompt: '파워 장착 위치 보여줘' },
+    { category: 'CASE', prompt: '케이스 위치 강조해줘' },
+    { category: 'COOLER', prompt: '쿨러 자리가 어디야?' }
+  ] as const;
+  const promptCategories = new Map<string, string[]>(
+    focusCases.map((item) => [item.prompt, [item.category]])
+  );
+  promptCategories.set('CPU랑 RAM 위치 보여줘', ['CPU', 'RAM']);
+
+  await page.route('**/api/quote-drafts/current**', async (route) => {
+    if (route.request().method() !== 'GET') draftMutationMethods.push(route.request().method());
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(fullDraft) });
+  });
+  await page.route('**/api/parts**', async (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname.includes('/price-history')) {
+      await mockEmptyPriceHistory(route, 'board-focus-part');
+      return;
+    }
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items: [], page: 0, size: 20, total: 0 }) });
+  });
+  await page.route('**/api/ai/build-chat', async (route) => {
+    const body = JSON.parse(route.request().postData() ?? '{}') as Record<string, unknown>;
+    buildChatBodies.push(body);
+    const message = String(body.message ?? '');
+    const categories = promptCategories.get(message) ?? [];
+    const label = `${categories.join(' · ')} 위치`;
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        answerType: 'GENERAL',
+        message: `${label}를 현재 구성도에서 강조했습니다.`,
+        builds: [],
+        warnings: [],
+        boardFocus: { type: 'PART_LOCATION', categories, label }
+      })
+    });
+  });
+
+  await page.goto('/self-quote');
+  const input = page.getByRole('textbox', { name: 'AI 챗봇에게 PC 사양 질문' });
+  const send = page.getByRole('button', { name: '질문 보내기' });
+
+  for (const item of focusCases) {
+    await page.getByRole('radio', { name: '배치도' }).click();
+    await input.fill(item.prompt);
+    await send.click();
+    await expect(page.getByTestId('slot-board-ai-focus-status')).toContainText('위치 강조 중');
+
+    const otherCategory = item.category === 'GPU' ? 'CPU' : 'GPU';
+    const fusedArea = page.getByTestId(`slot-fused-area-wrap-${item.category}`);
+    const fusedLayer = page.getByTestId(
+      item.category === 'RAM' ? 'slot-fused-layer-RAM-1' : `slot-fused-layer-${item.category}`
+    );
+    await expect(fusedArea).toHaveAttribute('data-ai-spotlight', 'true');
+    await expect(fusedArea).toHaveCSS('outline-style', 'none');
+    await expect(fusedLayer).toHaveCSS('outline-style', 'none');
+    await expect(page.getByTestId(`slot-fused-area-wrap-${otherCategory}`)).toHaveAttribute('data-ai-dimmed', 'true');
+
+    await page.getByRole('radio', { name: '실장도' }).click();
+    await expect(page.getByTestId(`slot-${item.category}`)).toHaveAttribute('data-ai-spotlight', 'true');
+    await expect(page.getByTestId(`slot-${otherCategory}`)).toHaveAttribute('data-ai-dimmed', 'true');
+
+    await page.getByRole('radio', { name: '3D' }).click();
+    await expect(page.getByTestId(`slot-${item.category}`)).toHaveAttribute('data-ai-spotlight', 'true');
+    await expect(page.getByTestId(`slot-${item.category}`)).toHaveCSS('outline-style', 'solid');
+    await expect(page.getByTestId(`slot-${otherCategory}`)).toHaveAttribute('data-ai-dimmed', 'true');
+  }
+
+  await input.fill('CPU랑 RAM 위치 보여줘');
+  await send.click();
+  await expect(page.getByTestId('slot-CPU')).toHaveAttribute('data-ai-spotlight', 'true');
+  await expect(page.getByTestId('slot-RAM')).toHaveAttribute('data-ai-spotlight', 'true');
+  await expect(page.getByTestId('slot-GPU')).toHaveAttribute('data-ai-dimmed', 'true');
+  await expect(page).toHaveURL('/self-quote');
+  expect(draftMutationMethods).toHaveLength(0);
+  expect(buildChatBodies).toHaveLength(focusCases.length + 1);
+  for (const body of buildChatBodies) {
+    expect(body.uiContext).toEqual({ surface: 'SELF_QUOTE', capabilities: ['BOARD_PART_FOCUS'] });
+  }
+
+  await page.getByTestId('slot-board-ai-focus-clear').click();
+  await expect(page.getByTestId('slot-board-ai-focus-status')).toHaveCount(0);
+
+  await input.fill('램 위치가 어디 있어?');
+  await send.click();
+  await expect(page.getByTestId('slot-board-ai-focus-status')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('slot-board-ai-focus-status')).toHaveCount(0);
+
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await input.fill('램 위치가 어디 있어?');
+  await send.click();
+  await expect(page.getByTestId('slot-RAM')).toHaveCSS('animation-name', 'none');
+  await expect(page.getByTestId('slot-RAM')).toHaveCSS('outline-style', 'solid');
+  await page.getByTestId('slot-board').click({ position: { x: 5, y: 5 } });
+  await expect(page.getByTestId('slot-board-ai-focus-status')).toHaveCount(0);
+});
+
+test('AI location focus marks an empty mounting position and clears on a board part click', async ({ page }) => {
+  await loginAsUser(page);
+  await page.addInitScript(() => {
+    localStorage.setItem('buildgraph.authUser', JSON.stringify({
+      id: 'user-empty-board-focus', email: 'user@example.com', name: 'Empty Focus User', role: 'USER'
+    }));
+  });
+  await page.route('**/api/quote-drafts/current**', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(emptyDraft) });
+  });
+  await page.route('**/api/parts**', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items: [], page: 0, size: 20, total: 0 }) });
+  });
+  await page.route('**/api/ai/build-chat', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        answerType: 'GENERAL',
+        message: '파워 위치를 현재 구성도에서 강조했습니다.',
+        builds: [],
+        warnings: [],
+        boardFocus: { type: 'PART_LOCATION', categories: ['PSU'], label: '파워 위치' }
+      })
+    });
+  });
+
+  await page.goto('/self-quote?category=CPU');
+  await page.getByRole('textbox', { name: 'AI 챗봇에게 PC 사양 질문' }).fill('파워 장착 위치 보여줘');
+  await page.getByRole('button', { name: '질문 보내기' }).click();
+
+  await page.getByRole('radio', { name: '실장도' }).click();
+  await expect(page.getByTestId('slot-PSU')).toHaveAttribute('data-mounted', 'false');
+  await expect(page.getByTestId('slot-PSU')).toHaveAttribute('data-ai-spotlight', 'true');
+  await expect(page.getByTestId('slot-ai-unmounted-PSU')).toContainText('미장착');
+  await expect(page.getByTestId('slot-CPU')).toHaveAttribute('data-selected', 'false');
+  await expect(page.getByTestId('slot-CPU')).toHaveAttribute('data-next', 'false');
+  await expect(page).toHaveURL('/self-quote?category=CPU');
+
+  await page.getByTestId('slot-board-ai-focus-clear').click();
+  await expect(page.getByTestId('slot-CPU')).toHaveAttribute('data-selected', 'true');
+  await expect(page.getByTestId('slot-CPU')).toHaveAttribute('data-next', 'true');
+
+  await page.getByRole('textbox', { name: 'AI 챗봇에게 PC 사양 질문' }).fill('파워 장착 위치 보여줘');
+  await page.getByRole('button', { name: '질문 보내기' }).click();
+  await expect(page.getByTestId('slot-CPU')).toHaveAttribute('data-selected', 'false');
+
+  await page.getByTestId('slot-GPU').getByRole('button', { name: 'GPU 슬롯 열기' }).click();
+  await expect(page.getByTestId('slot-board-ai-focus-status')).toHaveCount(0);
+  await expect(page).toHaveURL('/self-quote?category=GPU');
+});
+
 test('fills all 8 slots from the current quote draft and shows mini slot overflow', async ({ page }) => {
   await loginAsUser(page);
 
@@ -324,6 +496,8 @@ test('fills all 8 slots from the current quote draft and shows mini slot overflo
   });
 
   await page.goto('/self-quote');
+  // 장착 카드·미니 슬롯 표기는 실장도 보기에서 검증한다.
+  await page.getByRole('radio', { name: '실장도' }).click();
 
   // 상품명·가격 전문은 체크리스트(품목 지도)가 담당하고, 보드 카드는 이미지+카테고리 요약 카드다.
   await expect(page.getByTestId('checklist-CPU')).toContainText('풀보드 CPU');
@@ -431,10 +605,12 @@ test('renders the slot board as an information-first compatibility diagram with 
 
   const board = page.getByTestId('slot-board');
   await expect(page.getByText('구성 관계도 — 부품 간 호환 상태')).toBeVisible();
+  // 기본 보기는 배치도(fused) — 실장도 카드/관계선 검증을 위해 3단 토글에서 실장도로 전환한다.
+  await expect(board).toHaveAttribute('data-visual-mode', 'fused');
+  const modeGroup = page.getByRole('radiogroup', { name: '보드 보기 방식' });
+  await expect(modeGroup.getByRole('radio', { name: '배치도' })).toHaveAttribute('aria-checked', 'true');
+  await modeGroup.getByRole('radio', { name: '실장도' }).click();
   await expect(board).toHaveAttribute('data-visual-mode', 'motherboard');
-  const modeToggle = page.getByRole('switch', { name: '3D UI 보기' });
-  await expect(modeToggle).toBeVisible();
-  await expect(modeToggle).toHaveAttribute('aria-checked', 'false');
   await expect(page.getByRole('switch', { name: '보드 정보 표시' })).toHaveCount(0);
   // 장식용 배경 평면도는 리디자인에서 제거됨 — 범례가 색 체계를 설명한다.
   await expect(page.getByTestId('slot-board-motherboard-art')).toHaveCount(0);
@@ -459,7 +635,7 @@ test('renders the slot board as an information-first compatibility diagram with 
   await expect(psuEdge).toHaveText('');
 });
 
-test('toggles the slot board into 3D UI view and persists the selected mode', async ({ page }) => {
+test('toggles the slot board across 배치도/실장도/3D views and persists the selected mode', async ({ page }) => {
   await loginAsUser(page);
   await page.route('**/api/quote-drafts/current**', async (route) => {
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(fullDraft) });
@@ -471,42 +647,66 @@ test('toggles the slot board into 3D UI view and persists the selected mode', as
   await page.goto('/self-quote');
 
   const board = page.getByTestId('slot-board');
-  const modeToggle = page.getByRole('switch', { name: '3D UI 보기' });
-  await expect(board).toHaveAttribute('data-visual-mode', 'motherboard');
-  await expect(page.getByTestId('slot-board-motherboard-art')).toHaveCount(0);
-  const motherboardToggleBox = await modeToggle.boundingBox();
-  if (!motherboardToggleBox) {
-    throw new Error('3D UI 보기 토글 위치를 확인할 수 없습니다.');
+  const modeGroup = page.getByRole('radiogroup', { name: '보드 보기 방식' });
+  const fusedRadio = modeGroup.getByRole('radio', { name: '배치도' });
+  const motherboardRadio = modeGroup.getByRole('radio', { name: '실장도' });
+  const isometricRadio = modeGroup.getByRole('radio', { name: '3D' });
+
+  // 기본값은 배치도(fused): 배치판 아트가 보이고, 실장도 평면도/3D 부품은 없다.
+  await expect(board).toHaveAttribute('data-visual-mode', 'fused');
+  await expect(fusedRadio).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByTestId('slot-board-fused-plate')).toBeVisible();
+  await expect(page.getByTestId('slot-board-edges')).toHaveCount(0);
+  await expect(page.getByTestId('iso-part-GPU')).toHaveCount(0);
+  const fusedToggleBox = await isometricRadio.boundingBox();
+  if (!fusedToggleBox) {
+    throw new Error('보기 방식 토글 위치를 확인할 수 없습니다.');
   }
 
-  await modeToggle.click();
-  await expect(modeToggle).toHaveAttribute('aria-checked', 'true');
-  await expect(modeToggle).toContainText('3D UI 보기');
+  // 실장도: 복원된 평면도 관계선이 보이고 배치판은 사라진다.
+  await motherboardRadio.click();
+  await expect(motherboardRadio).toHaveAttribute('aria-checked', 'true');
+  await expect(board).toHaveAttribute('data-visual-mode', 'motherboard');
+  await expect(page.getByTestId('slot-board-fused-plate')).toHaveCount(0);
+  await expect(page.getByTestId('slot-board-edges')).toBeVisible();
+  await expect(page.getByTestId('slot-GPU')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('buildgraph.selfQuote.slotBoardVisualMode'))).toBe('motherboard');
+
+  // 3D: 등각 씬과 부품 글리프가 보이고, 보드 정보 표시 스위치가 나타난다.
+  await isometricRadio.click();
+  await expect(isometricRadio).toHaveAttribute('aria-checked', 'true');
   await expect(board).toHaveAttribute('data-visual-mode', 'isometric');
   await expect(page.getByTestId('slot-board-motherboard-art')).toBeVisible();
   await expect(page.getByRole('switch', { name: '보드 정보 표시' })).toBeVisible();
-  const isometricToggleBox = await modeToggle.boundingBox();
+  const isometricToggleBox = await isometricRadio.boundingBox();
   if (!isometricToggleBox) {
-    throw new Error('3D 전환 후 3D UI 보기 토글 위치를 확인할 수 없습니다.');
+    throw new Error('3D 전환 후 보기 방식 토글 위치를 확인할 수 없습니다.');
   }
-  expect(Math.abs(isometricToggleBox.x - motherboardToggleBox.x)).toBeLessThanOrEqual(1);
-  expect(Math.abs(isometricToggleBox.y - motherboardToggleBox.y)).toBeLessThanOrEqual(1);
+  expect(Math.abs(isometricToggleBox.x - fusedToggleBox.x)).toBeLessThanOrEqual(1);
+  expect(Math.abs(isometricToggleBox.y - fusedToggleBox.y)).toBeLessThanOrEqual(1);
   await expect(page.getByTestId('iso-part-CPU')).toBeVisible();
   await expect(page.getByTestId('iso-part-MOTHERBOARD')).toBeVisible();
   await expect(page.getByTestId('iso-part-GPU')).toBeVisible();
   await expect(page.getByTestId('iso-part-PSU')).toBeVisible();
   await expect.poll(() => page.evaluate(() => localStorage.getItem('buildgraph.selfQuote.slotBoardVisualMode'))).toBe('isometric');
 
+  // 새로고침 후에도 3D 선택이 유지된다.
   await page.reload();
   await expect(page.getByTestId('slot-board')).toHaveAttribute('data-visual-mode', 'isometric');
-  await expect(page.getByRole('switch', { name: '3D UI 보기' })).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByRole('radio', { name: '3D' })).toHaveAttribute('aria-checked', 'true');
   await expect(page.getByTestId('iso-part-GPU')).toBeVisible();
 
-  await page.getByRole('switch', { name: '3D UI 보기' }).click();
-  await expect(page.getByTestId('slot-board')).toHaveAttribute('data-visual-mode', 'motherboard');
+  // 배치도로 복귀 + 저장 확인, 새로고침 후에도 배치도가 유지된다.
+  await page.getByRole('radio', { name: '배치도' }).click();
+  await expect(page.getByTestId('slot-board')).toHaveAttribute('data-visual-mode', 'fused');
+  await expect(page.getByTestId('slot-board-fused-plate')).toBeVisible();
   await expect(page.getByTestId('slot-board-motherboard-art')).toHaveCount(0);
   await expect(page.getByTestId('iso-part-GPU')).toHaveCount(0);
-  await expect.poll(() => page.evaluate(() => localStorage.getItem('buildgraph.selfQuote.slotBoardVisualMode'))).toBe('motherboard');
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('buildgraph.selfQuote.slotBoardVisualMode'))).toBe('fused');
+
+  await page.reload();
+  await expect(page.getByTestId('slot-board')).toHaveAttribute('data-visual-mode', 'fused');
+  await expect(page.getByRole('radio', { name: '배치도' })).toHaveAttribute('aria-checked', 'true');
 });
 
 test('aligns 3D slot cards into two equal rows', async ({ page }) => {
@@ -519,7 +719,7 @@ test('aligns 3D slot cards into two equal rows', async ({ page }) => {
   });
 
   await page.goto('/self-quote');
-  await page.getByRole('switch', { name: '3D UI 보기' }).click();
+  await page.getByRole('radio', { name: '3D' }).click();
 
   const readCardBox = async (category: string) => {
     const box = await page.getByTestId(`slot-${category}`).boundingBox();
@@ -557,7 +757,7 @@ test('spotlights only the focused 3D part from slot card hover and dims the rest
   });
 
   await page.goto('/self-quote');
-  await page.getByRole('switch', { name: '3D UI 보기' }).click();
+  await page.getByRole('radio', { name: '3D' }).click();
 
   const gpuSlot = page.getByTestId('slot-GPU');
   const gpuIso = page.getByTestId('iso-part-GPU');
@@ -593,14 +793,15 @@ test('shows 3D problem markers, problem reasons, and overlay preference', async 
   });
 
   await page.goto('/self-quote');
-  await page.getByRole('switch', { name: '3D UI 보기' }).click();
+  await page.getByRole('radio', { name: '3D' }).click();
 
   const gpuSlot = page.getByTestId('slot-GPU');
   await expect(gpuSlot).toHaveAttribute('data-status', 'FAIL');
   await expect(gpuSlot.getByText('장착 불가')).toBeVisible();
   await expect(page.getByTestId('iso-part-GPU')).toHaveAttribute('data-status', 'FAIL');
   await expect(page.getByTestId('iso-part-marker-GPU')).toBeVisible();
-  await expect(page.getByTestId('iso-part-PSU')).toHaveAttribute('data-status', 'WARN');
+  // GPU-PSU 관계선/인사이트가 FAIL이면 양쪽 슬롯 모두 빨강으로 승격된다(체크리스트와 동일 규칙).
+  await expect(page.getByTestId('iso-part-PSU')).toHaveAttribute('data-status', 'FAIL');
   await expect(page.getByTestId('iso-part-marker-PSU')).toBeVisible();
 
   await page.getByTestId('iso-part-marker-GPU').click();
@@ -643,7 +844,7 @@ test('draws a card-to-part elbow connector only for the selected card in 3D view
   });
 
   await page.goto('/self-quote');
-  await page.getByRole('switch', { name: '3D UI 보기' }).click();
+  await page.getByRole('radio', { name: '3D' }).click();
 
   const connector = page.getByTestId('iso-card-connector');
   await expect(connector).toHaveCount(0);
@@ -665,7 +866,7 @@ test('draws a card-to-part elbow connector only for the selected card in 3D view
   await expect(connector).toHaveCount(1);
 
   // 3D를 끄면 연결선도 사라진다(IsometricSlotBoardBody 안에만 존재).
-  await page.getByRole('switch', { name: '3D UI 보기' }).click();
+  await page.getByRole('radio', { name: '실장도' }).click();
   await expect(page.getByTestId('slot-board')).toHaveAttribute('data-visual-mode', 'motherboard');
   await expect(connector).toHaveCount(0);
 });
@@ -691,7 +892,7 @@ test('highlights only the blue scene board layer when motherboard is selected in
   });
 
   await page.goto('/self-quote');
-  await page.getByRole('switch', { name: '3D UI 보기' }).click();
+  await page.getByRole('radio', { name: '3D' }).click();
 
   await expect(page.getByTestId('slot-board-motherboard-highlight')).toHaveAttribute('data-active', 'false');
   await page.getByTestId('slot-MOTHERBOARD').getByRole('button', { name: '메인보드 슬롯 열기' }).click();
@@ -731,7 +932,7 @@ test('uses admin-placed anchors for the 3D connector when available', async ({ p
   });
 
   await page.goto('/self-quote');
-  await page.getByRole('switch', { name: '3D UI 보기' }).click();
+  await page.getByRole('radio', { name: '3D' }).click();
 
   await page.getByTestId('slot-GPU').getByRole('button', { name: 'GPU 슬롯 열기' }).click();
   const connector = page.getByTestId('iso-card-connector');
@@ -756,7 +957,7 @@ test('falls back to auto-computed anchors when the layout fetch fails', async ({
   });
 
   await page.goto('/self-quote');
-  await page.getByRole('switch', { name: '3D UI 보기' }).click();
+  await page.getByRole('radio', { name: '3D' }).click();
 
   await page.getByTestId('slot-GPU').getByRole('button', { name: 'GPU 슬롯 열기' }).click();
   const connector = page.getByTestId('iso-card-connector');
@@ -774,7 +975,7 @@ test('keeps card order badges but hides 3D glyph order badges', async ({ page })
   });
 
   await page.goto('/self-quote');
-  await page.getByRole('switch', { name: '3D UI 보기' }).click();
+  await page.getByRole('radio', { name: '3D' }).click();
 
   // 카드 번호 = 체크리스트 RECOMMENDED_SLOT_ORDER index+1 (SLOT_CONFIGS 순서가 아님).
   await expect(page.getByTestId('slot-order-CPU')).toHaveText('1');
@@ -1050,6 +1251,8 @@ test('shows graph edge labels on the fallback topology relationships', async ({ 
   });
 
   await page.goto('/self-quote');
+  // 관계선(엣지)은 실장도 보기 전용이다.
+  await page.getByRole('radio', { name: '실장도' }).click();
 
   const edges = page.getByTestId('slot-board-edges');
   await expect(edges).toBeVisible();
@@ -1084,6 +1287,7 @@ test('keeps fallback topology edges when the graph api fails', async ({ page }) 
 
   // graph API가 실패해도 슬롯 보드와 기본 topology 관계선(상태 점)은 항상 렌더링된다.
   await expect(page.getByTestId('slot-board')).toBeVisible();
+  await page.getByRole('radio', { name: '실장도' }).click();
   await expect(page.getByTestId('slot-edge-CPU-MOTHERBOARD')).toHaveAttribute('data-status', 'BASE');
   await expect(page.getByTestId('slot-edge-MOTHERBOARD-RAM')).toHaveAttribute('data-status', 'BASE');
   // P1-1: 보드 규격 vs 케이스 지원 — 실장 관계(implied)라 선 없이 상태 점으로 표시된다.
@@ -1095,7 +1299,7 @@ test('keeps fallback topology edges when the graph api fails', async ({ page }) 
   await expect(page.getByTestId('slot-edge-COOLER-CASE')).toHaveAttribute('data-status', 'BASE');
   await expect(page.getByTestId('slot-status-bar').getByText('장착 8/8')).toBeVisible();
 
-  await page.getByRole('switch', { name: '3D UI 보기' }).click();
+  await page.getByRole('radio', { name: '3D' }).click();
   await expect(page.getByTestId('slot-board')).toHaveAttribute('data-visual-mode', 'isometric');
   await expect(page.getByTestId('iso-part-GPU')).toBeVisible();
   await expect(page.getByTestId('slot-board-edges')).toHaveCount(0);
@@ -1155,6 +1359,9 @@ test('shows the current build performance panel from the resolve performance too
 
   const panel = page.getByTestId('quote-performance-panel');
   await expect(panel).toBeVisible();
+  // 탭 없는 상시 2열: 종합 점수·게임 FPS(왼쪽)와 비교 작업창(오른쪽)이 한 화면에 함께 보인다.
+  await expect(panel.getByTestId('perf-tab-composite')).toHaveCount(0);
+  await expect(panel.getByTestId('perf-tab-game')).toHaveCount(0);
   // CPU/GPU 개별 점수 대신 완성 견적 1000점 종합 점수만 대표로 노출한다.
   await expect(panel.getByTestId('quote-performance-grid')).toBeVisible();
   await expect(panel.getByTestId('quote-performance-fit')).toHaveText('기본형');
@@ -1166,6 +1373,18 @@ test('shows the current build performance panel from the resolve performance too
   await expect(panel.getByTestId('quote-performance-gpu-score')).toHaveCount(0);
   // 정책: 정확 FPS·실성능 보장 아님 문구 노출.
   await expect(panel).toContainText('보장하지 않습니다');
+
+  // 후보 선택 콤보는 카드 헤더 줄 오른쪽 끝으로 이동 — 본문 작업창엔 게임 FPS 섹션(자료 없음 문구)만 남는다.
+  await expect(panel.getByTestId('perf-candidate-select')).toContainText('교체 후보 선택');
+  await expect(panel.getByTestId('perf-compare-workspace')).toBeVisible();
+  await expect(panel.getByTestId('perf-compare-workspace')).toContainText('게임 예상 성능');
+  await expect(panel.getByTestId('quote-fps-section')).toBeVisible();
+  await expect(panel.getByTestId('fps-empty')).toContainText('이 조합의 공개 참고 자료가 아직 없어요');
+  // 왼쪽 카드의 아크 옆 = 가격·성능 향상 자리 — 미선택 시에도 빈 막대 구조(회색 트랙+라벨)가 고정으로 보인다.
+  await expect(panel.getByTestId('price-effect-panel')).toContainText('가격·성능 향상');
+  await expect(panel.getByTestId('cost-effect-empty')).toContainText('가격');
+  await expect(panel.getByTestId('cost-effect-empty')).toContainText('성능');
+  await expect(panel.getByTestId('perf-compare-idle')).toContainText('교체 후보를 고르면 채워져요');
 });
 
 test('shows game FPS reference in the performance panel with game and resolution selectors', async ({ page }) => {
@@ -1232,11 +1451,15 @@ test('shows game FPS reference in the performance panel with game and resolution
 
   await page.goto('/self-quote');
 
+  // 게임 FPS 섹션은 탭 없이 오른쪽 작업창 안에 항상 함께 보인다.
   const fps = page.getByTestId('quote-fps-section');
   await expect(fps).toBeVisible();
   await expect(page.getByTestId('quote-performance-grid')).toBeVisible();
   // 기본: 배그 · QHD → 130fps, '매우 부드러움', 프리셋 한글화, 하위 1% 평균(1% low).
   await expect(fps.getByTestId('fps-avg')).toHaveText('130');
+  // 원래 수평 막대 스타일 — 그라데이션 바 + 1% low 마커(아크 게이지는 제거됨).
+  await expect(fps.getByTestId('fps-gauge')).toBeVisible();
+  await expect(fps.getByTestId('fps-arc-gauge')).toHaveCount(0);
   await expect(fps.getByTestId('fps-result')).toContainText('매우 부드러움');
   await expect(fps.getByTestId('fps-result')).toContainText('중간 옵션');
   await expect(fps.getByTestId('fps-result')).toContainText('최저 약 91 FPS');
@@ -1248,51 +1471,463 @@ test('shows game FPS reference in the performance panel with game and resolution
   await expect(fps.getByTestId('fps-avg')).toHaveText('55');
   await expect(fps.getByTestId('fps-result')).toContainText('무난');
 
-  // 게임 발로란트 전환 → 240fps, '매우 부드러움'.
+  // 게임 발로란트 전환(컴팩트 칩 버튼) → 240fps.
   await fps.getByTestId('fps-game-valorant').click();
   await expect(fps.getByTestId('fps-avg')).toHaveText('240');
 });
 
-test.skip('offers a performance comparison entry point on CPU candidates that prefills the assistant', async ({ page }) => {
+test('switches the game with compact chips next to the composite gauge', async ({ page }) => {
   await loginAsUser(page);
   const draft = {
     ...emptyDraft,
-    items: [draftItem('part-perf-cpu', 'CPU', '라이젠 9600X', 300000)],
-    totalPrice: 300000,
-    itemCount: 1
+    items: [
+      draftItem('part-perf-cpu', 'CPU', '라이젠 9600X', 300000),
+      draftItem('part-perf-gpu', 'GPU', 'RTX 5060', 500000)
+    ],
+    totalPrice: 800000,
+    itemCount: 2
   };
   await page.route('**/api/quote-drafts/current**', async (route) => {
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(draft) });
   });
+  await page.route('**/api/build-graphs/resolve', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ ...buildGraphResponse(), compositeScore: compositeScoreFixture() })
+    });
+  });
   await page.route('**/api/parts**', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items: [], page: 0, size: 20, total: 0 }) });
+  });
+  // 게임별로 다른 FPS를 돌려준다 — 로스트아크만 자료 없음(선택 시 fps-empty 검증용).
+  await page.route('**/api/tools/performance/check', async (route) => {
+    const body = JSON.parse(route.request().postData() ?? '{}');
+    const game = String(body?.context?.game ?? '');
+    const gameFpsEvidence = game.includes('lost')
+      ? []
+      : [{
+          gameTitle: game,
+          gameKey: game,
+          resolution: 'QHD',
+          graphicsPreset: 'PC_BUILDS_MEDIUM',
+          avgFps: game.includes('valorant') ? 240 : game.includes('cyberpunk') ? 48 : 130,
+          onePercentLowFps: 90,
+          sourceName: 'PC-Builds FPS calculator',
+          confidence: 'MEDIUM',
+          match: { evidenceExactness: 'GPU_CLASS_REFERENCE', gameMatched: true, resolutionMatched: true }
+        }];
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ tool: 'performance', status: 'PASS', confidence: 'HIGH', summary: '', details: { gameFpsEvidence } })
+    });
+  });
+
+  await page.goto('/self-quote');
+  const fps = page.getByTestId('quote-fps-section');
+
+  // 종합점수 아크 + 오른쪽 작업창의 수평 막대 FPS 게이지, 게임 선택은 컴팩트 칩 5개.
+  await expect(page.getByTestId('quote-composite-score-gauge')).toBeVisible();
+  await expect(fps.getByTestId('fps-gauge')).toBeVisible();
+  await expect(fps.locator('[data-testid^="fps-game-"]')).toHaveCount(5);
+  await expect(fps.getByTestId('fps-game-pubg')).toHaveAttribute('aria-pressed', 'true');
+  // '다른 게임 한눈에' 리스트는 제거됐다.
+  await expect(fps.getByTestId('fps-game-overview')).toHaveCount(0);
+  await expect(fps.getByTestId('fps-game-row-valorant')).toHaveCount(0);
+
+  // 칩 클릭 = 그 게임 선택 → 게이지가 그 게임 기준으로 갱신된다.
+  await fps.getByTestId('fps-game-valorant').click();
+  await expect(fps.getByTestId('fps-avg')).toHaveText('240');
+  await expect(fps.getByTestId('fps-game-valorant')).toHaveAttribute('aria-pressed', 'true');
+  await expect(fps.getByTestId('fps-game-pubg')).toHaveAttribute('aria-pressed', 'false');
+
+  // 자료 없는 게임(로스트아크)을 고르면 숨기지 않고 '자료 없음' 안내를 보여준다.
+  await fps.getByTestId('fps-game-lost-ark').click();
+  await expect(fps.getByTestId('fps-empty')).toContainText('이 조합의 공개 참고 자료가 아직 없어요');
+
+  // 해상도 토글은 그대로 유지된다.
+  await expect(fps.getByTestId('fps-res-QHD')).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('picks a replacement candidate in the performance panel, compares, and applies the replacement', async ({ page }) => {
+  await loginAsUser(page);
+  const baseDraft = {
+    ...emptyDraft,
+    items: [
+      draftItem('part-perf-cpu', 'CPU', '라이젠 9600X', 300000),
+      draftItem('part-perf-gpu', 'GPU', 'RTX 5060', 500000)
+    ],
+    totalPrice: 800000,
+    itemCount: 2
+  };
+  const replacedDraft = {
+    ...emptyDraft,
+    id: 'draft-slot-replaced',
+    items: [
+      draftItem('cand-cpu-1', 'CPU', '인텔 245K', 350000),
+      draftItem('part-perf-gpu', 'GPU', 'RTX 5060', 500000)
+    ],
+    totalPrice: 850000,
+    itemCount: 2
+  };
+  let currentDraft = baseDraft;
+  const replaceRequests: Array<{ url: string; body: Record<string, unknown> }> = [];
+  // 같은 prefix가 PUT /items/{partId}에도 매칭되므로 메서드·경로로 분기한다 — 교체(PUT)는 카테고리 upsert.
+  await page.route('**/api/quote-drafts/current**', async (route) => {
+    const request = route.request();
+    if (request.method() === 'PUT' && request.url().includes('/items/')) {
+      replaceRequests.push({ url: request.url(), body: JSON.parse(request.postData() ?? '{}') });
+      currentDraft = replacedDraft;
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(replacedDraft) });
+      return;
+    }
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(currentDraft) });
+  });
+  await page.route('**/api/build-graphs/resolve', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ ...buildGraphResponse(), compositeScore: compositeScoreFixture() })
+    });
+  });
+  // 선택기·아코디언이 공유하는 GET /api/parts — 카테고리별 후보를 돌려준다(FAIL 후보는 사유 포함).
+  await page.route('**/api/parts**', async (route) => {
+    const url = new URL(route.request().url());
+    const category = url.searchParams.get('category');
+    const items = category === 'CPU'
+      ? [
+          candidatePart('cand-cpu-1', 'CPU', '인텔 245K', { price: 350000 }),
+          candidatePart('cand-cpu-fail', 'CPU', '구형 소켓 CPU', {
+            price: 200000,
+            compatibility: { status: 'FAIL', statusLabel: '장착 불가', summary: '메인보드 소켓과 맞지 않습니다.' }
+          })
+        ]
+      : category === 'GPU'
+        ? [candidatePart('cand-gpu-1', 'GPU', 'RTX 5070', { price: 900000 })]
+        : [];
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ items, page: 0, size: 20, total: items.length })
+    });
+  });
+  // 같은 FPS 엔드포인트를 2회 호출한다 — 기존 조합과 후보 치환 조합을 partIds로 구분해 응답한다.
+  await page.route('**/api/tools/performance/check', async (route) => {
+    const body = JSON.parse(route.request().postData() ?? '{}');
+    const partIds: string[] = Array.isArray(body?.partIds) ? body.partIds : [];
+    const isChangedBuild = partIds.includes('cand-cpu-1');
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
       body: JSON.stringify({
-        items: [
-          {
-            id: 'cand-cpu-1',
-            category: 'CPU',
-            name: '인텔 245K',
-            manufacturer: '인텔',
-            price: 350000,
-            attributes: {},
-            compatibility: { status: 'PASS', statusLabel: '호환', summary: '' }
-          }
-        ],
-        page: 0,
-        size: 20,
-        total: 1
+        tool: 'performance', status: 'PASS', confidence: 'HIGH', summary: '',
+        details: {
+          gameFpsEvidence: [{
+            gameTitle: '배틀그라운드',
+            gameKey: 'pubg',
+            resolution: 'QHD',
+            graphicsPreset: 'PC_BUILDS_MEDIUM',
+            avgFps: isChangedBuild ? 281 : 243,
+            onePercentLowFps: isChangedBuild ? 220 : 200,
+            sourceName: 'PC-Builds FPS calculator',
+            confidence: 'MEDIUM',
+            match: { evidenceExactness: 'GPU_CLASS_REFERENCE', gameMatched: true, resolutionMatched: true }
+          }]
+        }
       })
     });
   });
 
   await page.goto('/self-quote?category=CPU');
 
-  // CPU 슬롯에 현재 부품이 있으면 후보마다 '성능 비교' 진입점이 뜬다.
-  const compareBtn = page.getByTestId('candidate-perf-compare').first();
-  await expect(compareBtn).toBeVisible();
-  await expect(compareBtn).toHaveAttribute('aria-label', /현재 라이젠 9600X.*인텔 245K.*성능/);
+  // 아코디언 후보 옆 '성능 비교' 버튼은 제거됐다 — 비교는 카드 헤더의 후보 선택 콤보에서 시작한다.
+  await expect(page.getByTestId('checklist-candidates-CPU')).toContainText('인텔 245K');
+  await expect(page.getByTestId('candidate-perf-compare')).toHaveCount(0);
+
+  // 카드 헤더 줄의 한 줄 콤보: [CPU|GPU 토글] + [교체 후보 선택 ▾] — 클릭하면 팝오버로 호환 후보 리스트.
+  const panel = page.getByTestId('quote-performance-panel');
+  const workspace = panel.getByTestId('perf-compare-workspace');
+  await expect(workspace).toBeVisible();
+  await expect(workspace).toContainText('게임 예상 성능');
+  await expect(panel.getByTestId('perf-candidate-category-GPU')).toHaveAttribute('aria-pressed', 'true');
+  await panel.getByTestId('perf-candidate-select').click();
+  const popover = panel.getByTestId('perf-candidate-popover');
+  await expect(popover).toBeVisible();
+  await expect(popover.getByTestId('perf-candidate-option-0')).toContainText('RTX 5070');
+  // 팝오버가 열린 채 카테고리를 토글하면 닫히지 않고 그 카테고리 후보로 바뀐다 + 지금 담긴 부품 표시.
+  await panel.getByTestId('perf-candidate-category-CPU').click();
+  await expect(popover.getByTestId('perf-candidate-current')).toContainText('라이젠 9600X');
+
+  // PASS 후보는 이름+가격+호환 배지, FAIL 후보는 숨기지 않고 회색 비활성 + 선택 불가 사유.
+  const firstOption = popover.getByTestId('perf-candidate-option-0');
+  await expect(firstOption).toContainText('인텔 245K');
+  await expect(firstOption).toContainText('350,000원');
+  await expect(firstOption).toContainText('호환 가능');
+  const failOption = popover.getByTestId('perf-candidate-option-1');
+  await expect(failOption).toBeDisabled();
+  await expect(failOption).toContainText('장착 불가');
+  await expect(failOption).toContainText('메인보드 소켓과 맞지 않습니다.');
+
+  // 후보 선택 → 팝오버가 닫히고 즉시 비교 모드(기존 조합 vs 변경 조합).
+  await firstOption.click();
+  await expect(panel.getByTestId('perf-candidate-popover')).toHaveCount(0);
+  await expect(panel.getByTestId('perf-candidate-select')).toContainText('인텔 245K');
+  // "교체 비교 · A → B" 텍스트 배너는 제거됐다 — 후보명은 헤더 콤보가 보여줘 비교 중에도 배너가 없다.
+  await expect(workspace.getByTestId('fps-compare-banner')).toHaveCount(0);
+  // 게임 예상 성능이 비교 표시로 전환: 기존→변경 숫자 + 델타 배지 + 기존/변경 0→값 게이지 바 2줄(약 N FPS 라벨).
+  await expect(workspace.getByTestId('fps-result')).toBeVisible();
+  await expect(workspace.getByTestId('fps-avg')).toHaveText('243');
+  await expect(workspace.getByTestId('fps-compare-avg')).toHaveText('281');
+  await expect(workspace.getByTestId('fps-compare-delta')).toHaveText('+16%');
+  await expect(workspace.getByTestId('fps-compare-gauge-base')).toContainText('기존');
+  await expect(workspace.getByTestId('fps-compare-gauge-base')).toContainText('약 243 FPS');
+  await expect(workspace.getByTestId('fps-compare-gauge-changed')).toContainText('변경');
+  await expect(workspace.getByTestId('fps-compare-gauge-changed')).toContainText('약 281 FPS');
+  // 왼쪽 카드의 아크 옆 = 가격·성능 향상 그래프: 0 기준 분기형 막대(양수는 오른쪽) + 추가 비용 강조 + 예상 FPS 화살표.
+  await expect(panel.getByTestId('price-effect-panel')).toContainText('가격·성능 향상');
+  await expect(panel.getByTestId('cost-effect-block')).toBeVisible();
+  await expect(panel.getByTestId('effect-bar-price')).toHaveAttribute('data-effect-direction', 'up');
+  await expect(panel.getByTestId('effect-bar-price')).toContainText('+17%');
+  await expect(panel.getByTestId('effect-bar-perf')).toHaveAttribute('data-effect-direction', 'up');
+  await expect(panel.getByTestId('effect-bar-perf')).toContainText('+16%');
+  await expect(panel.getByTestId('cost-effect-extra')).toContainText('추가 비용 +50,000원');
+  await expect(panel.getByTestId('cost-effect-fps')).toContainText('예상 FPS 200~243 → 220~281');
+
+  // 보면서 담기: 패널 하단 전체 폭 액션 줄의 '이 제품으로 교체해 담기' → 실제 교체(PUT) + 비교 해제 + 게이지가 새 조합 값으로 스윕.
+  await expect(panel.getByTestId('perf-action-row')).toBeVisible();
+  await panel.getByTestId('perf-apply-replace').click();
+  await expect(workspace.getByTestId('fps-compare-delta')).toHaveCount(0);
+  await expect(panel.getByTestId('perf-compare-idle')).toBeVisible();
+  expect(replaceRequests).toHaveLength(1);
+  expect(replaceRequests[0].url).toContain('/api/quote-drafts/current/items/cand-cpu-1');
+  expect(replaceRequests[0].body).toMatchObject({ quantity: 1 });
+  await expect(page.getByTestId('checklist-CPU')).toContainText('인텔 245K');
+  await expect(panel.getByTestId('fps-avg')).toHaveText('281');
+
+  // AI 변경 미리보기 연동(창 이벤트)은 그대로 유지된다 — 같은 비교 모드가 켜지고 카테고리도 따라간다.
+  await page.evaluate(() => {
+    window.dispatchEvent(new CustomEvent('buildgraph.perfCompare.request', {
+      detail: { category: 'CPU', partId: 'part-perf-cpu', name: '라이젠 9600X', price: 300000 }
+    }));
+  });
+  // 배너 없이도 비교가 켜졌는지는 헤더 콤보의 후보명과 비교 델타로 확인한다.
+  await expect(panel.getByTestId('perf-candidate-select')).toContainText('라이젠 9600X');
+  await expect(workspace.getByTestId('fps-compare-avg')).toHaveText('243');
+  await expect(panel.getByTestId('perf-candidate-category-CPU')).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('overlays a composite ghost arc from the swapped-combo resolve with diverging effect bars', async ({ page }) => {
+  await loginAsUser(page);
+  const draft = {
+    ...emptyDraft,
+    items: [
+      draftItem('part-perf-cpu', 'CPU', '라이젠 9600X', 300000),
+      draftItem('part-perf-gpu', 'GPU', 'RTX 5060', 500000)
+    ],
+    totalPrice: 800000,
+    itemCount: 2
+  };
+  await page.route('**/api/quote-drafts/current**', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(draft) });
+  });
+  // 화면 그래프(QUOTE_DRAFT_CURRENT)는 734, 고스트(AI_BUILD + 치환 items)는 812로 응답을 가른다.
+  const ghostResolveRequests: Array<Record<string, unknown>> = [];
+  await page.route('**/api/build-graphs/resolve', async (route) => {
+    const body = JSON.parse(route.request().postData() ?? '{}');
+    const isGhost = body?.source === 'AI_BUILD';
+    if (isGhost) ghostResolveRequests.push(body);
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        ...buildGraphResponse(),
+        compositeScore: compositeScoreFixture(isGhost ? 812 : 734, isGhost ? '밸런스형' : '기본형')
+      })
+    });
+  });
+  await page.route('**/api/parts**', async (route) => {
+    const url = new URL(route.request().url());
+    const items = url.searchParams.get('category') === 'GPU'
+      ? [candidatePart('cand-gpu-cheap', 'GPU', 'RTX 5050', { price: 420000 })]
+      : [];
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items, page: 0, size: 20, total: items.length }) });
+  });
+  // 저렴한 후보로 바꾸면 FPS는 내려간다 — 가격·성능 모두 음수(왼쪽 분기) 확인용.
+  await page.route('**/api/tools/performance/check', async (route) => {
+    const body = JSON.parse(route.request().postData() ?? '{}');
+    const partIds: string[] = Array.isArray(body?.partIds) ? body.partIds : [];
+    const isChangedBuild = partIds.includes('cand-gpu-cheap');
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        tool: 'performance', status: 'PASS', confidence: 'HIGH', summary: '',
+        details: {
+          gameFpsEvidence: [{
+            gameTitle: '배틀그라운드',
+            gameKey: 'pubg',
+            resolution: 'QHD',
+            graphicsPreset: 'PC_BUILDS_MEDIUM',
+            avgFps: isChangedBuild ? 117 : 130,
+            onePercentLowFps: isChangedBuild ? 88 : 96,
+            sourceName: 'PC-Builds FPS calculator',
+            confidence: 'MEDIUM',
+            match: { evidenceExactness: 'GPU_CLASS_REFERENCE', gameMatched: true, resolutionMatched: true }
+          }]
+        }
+      })
+    });
+  });
+
+  await page.goto('/self-quote');
+
+  // 비교 전: 공용 단일 게이지만 보이고 고스트 아크는 없다.
+  const panel = page.getByTestId('quote-performance-panel');
+  await expect(panel.getByTestId('quote-composite-score-gauge')).toBeVisible();
+  await expect(panel.getByTestId('quote-composite-score')).toContainText('734');
+  await expect(panel.getByTestId('quote-composite-ghost-gauge')).toHaveCount(0);
+
+  // 후보 선택 → 종합점수 자리가 고스트 아크로 전환: 기존 회색/변경 파랑 + 중앙 "734 → 812" + 델타 배지.
+  await panel.getByTestId('perf-candidate-select').click();
+  await panel.getByTestId('perf-candidate-popover').getByTestId('perf-candidate-option-0').click();
+  await expect(panel.getByTestId('quote-composite-ghost-gauge')).toBeVisible();
+  await expect(panel.getByTestId('quote-composite-ghost-base')).toHaveText('734');
+  await expect(panel.getByTestId('quote-composite-compare-score')).toHaveText('812');
+  await expect(panel.getByTestId('quote-composite-compare-delta')).toHaveText('+78점');
+
+  // 고스트 resolve는 기존 계약 그대로: source=AI_BUILD + 현재 드래프트에서 GPU만 후보로 치환한 items.
+  expect(ghostResolveRequests.length).toBeGreaterThanOrEqual(1);
+  expect(ghostResolveRequests[0].items).toEqual(expect.arrayContaining([
+    expect.objectContaining({ partId: 'part-perf-cpu', category: 'CPU' }),
+    expect.objectContaining({ partId: 'cand-gpu-cheap', category: 'GPU' })
+  ]));
+
+  // 분기형 막대: 가격 절감(-16%)과 성능 하락(-10%)이 중앙 0 기준선 왼쪽으로 자라고, 라벨은 정확값을 유지한다.
+  await expect(panel.getByTestId('cost-effect-block')).toBeVisible();
+  await expect(panel.getByTestId('effect-bar-price')).toHaveAttribute('data-effect-direction', 'down');
+  await expect(panel.getByTestId('effect-bar-price')).toContainText('-16%');
+  await expect(panel.getByTestId('effect-bar-perf')).toHaveAttribute('data-effect-direction', 'down');
+  await expect(panel.getByTestId('effect-bar-perf')).toContainText('-10%');
+  // 추가 비용 강조 줄: 절감이면 에메랄드 큰 숫자 + (절감) 라벨.
+  await expect(panel.getByTestId('cost-effect-extra')).toContainText('추가 비용 -80,000원 (절감)');
+
+  // 비교 해제 → 고스트 아크가 내려가고 공용 단일 게이지로 복귀한다(비교 강제 금지).
+  await panel.getByTestId('compare-clear').click();
+  await expect(panel.getByTestId('quote-composite-ghost-gauge')).toHaveCount(0);
+  await expect(panel.getByTestId('quote-composite-score')).toContainText('734');
+});
+
+test('drives the candidate popover: open, dismiss without picking, pick WARN, and clear', async ({ page }) => {
+  await loginAsUser(page);
+  const draft = {
+    ...emptyDraft,
+    items: [
+      draftItem('part-perf-cpu', 'CPU', '라이젠 9600X', 300000),
+      draftItem('part-perf-gpu', 'GPU', 'RTX 5060', 500000)
+    ],
+    totalPrice: 800000,
+    itemCount: 2
+  };
+  await page.route('**/api/quote-drafts/current**', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(draft) });
+  });
+  await page.route('**/api/build-graphs/resolve', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ ...buildGraphResponse(), compositeScore: compositeScoreFixture() })
+    });
+  });
+  await page.route('**/api/parts**', async (route) => {
+    const url = new URL(route.request().url());
+    const items = url.searchParams.get('category') === 'GPU'
+      ? [
+          candidatePart('cand-gpu-1', 'GPU', 'RTX 5070', { price: 900000 }),
+          candidatePart('cand-gpu-warn', 'GPU', '대형 3팬 GPU', {
+            price: 850000,
+            compatibility: { status: 'WARN', statusLabel: '간섭 주의', summary: '케이스 공간이 빠듯할 수 있습니다.' }
+          })
+        ]
+      : [];
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ items, page: 0, size: 20, total: items.length })
+    });
+  });
+  await page.route('**/api/tools/performance/check', async (route) => {
+    const body = JSON.parse(route.request().postData() ?? '{}');
+    const partIds: string[] = Array.isArray(body?.partIds) ? body.partIds : [];
+    const isChangedBuild = partIds.includes('cand-gpu-warn');
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        tool: 'performance', status: 'PASS', confidence: 'HIGH', summary: '',
+        details: {
+          gameFpsEvidence: [{
+            gameTitle: '배틀그라운드',
+            gameKey: 'pubg',
+            resolution: 'QHD',
+            graphicsPreset: 'PC_BUILDS_MEDIUM',
+            avgFps: isChangedBuild ? 152 : 130,
+            onePercentLowFps: isChangedBuild ? 118 : 96,
+            sourceName: 'PC-Builds FPS calculator',
+            confidence: 'MEDIUM',
+            match: { evidenceExactness: 'GPU_CLASS_REFERENCE', gameMatched: true, resolutionMatched: true }
+          }]
+        }
+      })
+    });
+  });
+
+  await page.goto('/self-quote');
+
+  // 미선택 빈 상태: 향상 그래프 자리는 빈 막대 구조가 고정으로 보이고, 액션 줄은 없다.
+  const panel = page.getByTestId('quote-performance-panel');
+  const workspace = page.getByTestId('perf-compare-workspace');
+  await expect(workspace).toBeVisible();
+  await expect(page.getByTestId('perf-compare-idle')).toBeVisible();
+  await expect(page.getByTestId('cost-effect-empty')).toBeVisible();
+  // 빈 상태에도 분기형 트랙과 "추가 비용 —" 자리가 고정으로 보인다.
+  await expect(page.getByTestId('cost-effect-empty').getByTestId('effect-bar-price')).toHaveAttribute('data-effect-direction', 'empty');
+  await expect(panel.getByTestId('cost-effect-extra')).toContainText('추가 비용');
+  await expect(panel.getByTestId('cost-effect-extra')).toContainText('—');
+  await expect(panel.getByTestId('perf-action-row')).toHaveCount(0);
+
+  // 헤더 콤보 열기 → Escape로 닫기: 선택 없이 닫혀도 빈 상태가 유지된다.
+  await panel.getByTestId('perf-candidate-select').click();
+  const popover = panel.getByTestId('perf-candidate-popover');
+  await expect(popover).toBeVisible();
+  await expect(popover.getByTestId('perf-candidate-current')).toContainText('RTX 5060');
+  await page.keyboard.press('Escape');
+  await expect(panel.getByTestId('perf-candidate-popover')).toHaveCount(0);
+  await expect(page.getByTestId('perf-compare-idle')).toBeVisible();
+
+  // 다시 열고 팝오버 바깥 클릭으로 닫기.
+  await panel.getByTestId('perf-candidate-select').click();
+  await expect(popover).toBeVisible();
+  await page.getByTestId('quote-composite-score-card').click();
+  await expect(panel.getByTestId('perf-candidate-popover')).toHaveCount(0);
+
+  // WARN 후보는 '간섭 주의'를 단 채 선택 가능 — 고르면 팝오버가 닫히고 비교가 켜진다.
+  await panel.getByTestId('perf-candidate-select').click();
+  const warnOption = popover.getByTestId('perf-candidate-option-1');
+  await expect(warnOption).toContainText('간섭 주의');
+  await expect(warnOption).toBeEnabled();
+  await warnOption.click();
+  await expect(panel.getByTestId('perf-candidate-popover')).toHaveCount(0);
+  // 배너 없이 헤더 콤보가 비교 중인 후보명을 보여준다.
+  await expect(panel.getByTestId('perf-candidate-select')).toContainText('대형 3팬 GPU');
+  await expect(workspace.getByTestId('fps-compare-gauge-changed')).toContainText('약 152 FPS');
+  await expect(page.getByTestId('fps-compare-avg')).toHaveText('152');
+
+  // 비교 해제(하단 액션 줄) → 다시 미선택 빈 상태로 복귀하고 게이지도 기존 값만 남는다.
+  await panel.getByTestId('compare-clear').click();
+  await expect(panel.getByTestId('perf-action-row')).toHaveCount(0);
+  await expect(page.getByTestId('perf-compare-idle')).toBeVisible();
+  await expect(page.getByTestId('fps-avg')).toHaveText('130');
 });
 
 test('highlights WARN and FAIL slots with edges and blocks purchase on FAIL', async ({ page }) => {
@@ -1341,16 +1976,18 @@ test('highlights WARN and FAIL slots with edges and blocks purchase on FAIL', as
   });
 
   await page.goto('/self-quote');
+  await page.getByRole('radio', { name: '실장도' }).click();
 
   // 문제 슬롯 강조: FAIL은 숨기지 않고 표시한다. 장착된 박스는 상태색으로 칠해진다(빨강/주황).
   const gpuSlot = page.getByTestId('slot-GPU');
   await expect(gpuSlot).toHaveAttribute('data-status', 'FAIL');
   await expect(gpuSlot).toHaveClass(/bg-red-100/);
   await expect(gpuSlot.getByText('장착 불가')).toBeVisible();
+  // PSU는 노드 자체가 WARN이지만 GPU-PSU 관계선 FAIL이 양쪽 슬롯에 승격된다(체크리스트와 동일 규칙).
   const psuSlot = page.getByTestId('slot-PSU');
-  await expect(psuSlot).toHaveAttribute('data-status', 'WARN');
-  await expect(psuSlot).toHaveClass(/bg-amber-100/);
-  await expect(psuSlot.getByText('간섭 주의')).toBeVisible();
+  await expect(psuSlot).toHaveAttribute('data-status', 'FAIL');
+  await expect(psuSlot).toHaveClass(/bg-red-100/);
+  await expect(psuSlot.getByText('장착 불가')).toBeVisible();
 
   // 문제 관계선 강조
   const failEdge = page.getByTestId('slot-edge-GPU-PSU');
@@ -1383,6 +2020,7 @@ test('keeps purchase enabled when the current quote has only WARN issues', async
   });
 
   await page.goto('/self-quote');
+  await page.getByRole('radio', { name: '실장도' }).click();
 
   const psuSlot = page.getByTestId('slot-PSU');
   await expect(psuSlot).toHaveAttribute('data-status', 'WARN');
@@ -1402,6 +2040,7 @@ test('marks fallback topology edges as pending while a related slot is empty', a
   });
 
   await page.goto('/self-quote');
+  await page.getByRole('radio', { name: '실장도' }).click();
 
   await expect(page.getByTestId('slot-edge-CPU-MOTHERBOARD')).toHaveAttribute('data-status', 'PENDING');
   await expect(page.getByTestId('slot-edge-GPU-PSU')).toHaveAttribute('data-status', 'PENDING');
@@ -1429,6 +2068,8 @@ test('removes a single-part slot item from the slot board', async ({ page }) => 
   });
 
   await page.goto('/self-quote');
+  // 슬롯 카드의 빼기 버튼은 실장도 보기에서 노출된다(배치도는 hover X 버튼이 담당).
+  await page.getByRole('radio', { name: '실장도' }).click();
 
   await page.getByTestId('slot-GPU').hover();
   await page.getByRole('button', { name: '풀보드 RTX GPU 견적에서 제거' }).click();
@@ -2136,7 +2777,7 @@ test.skip('keeps the slot board usable on mobile width with a bottom sheet panel
 
   await expect(page.getByTestId('slot-board')).toBeVisible();
   await expect(page.getByTestId('slot-board')).toHaveAttribute('data-visual-mode', 'motherboard');
-  await expect(page.getByRole('switch', { name: '3D UI 보기' })).toHaveCount(0);
+  await expect(page.getByRole('radiogroup', { name: '보드 보기 방식' })).toHaveCount(0);
   await expect(page.getByRole('switch', { name: '보드 정보 표시' })).toHaveCount(0);
   await expect(page.getByTestId('slot-board-motherboard-art')).toHaveCount(0);
   await expect(page.getByTestId('iso-part-GPU')).toHaveCount(0);
