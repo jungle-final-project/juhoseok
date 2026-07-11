@@ -457,10 +457,10 @@ export function HomePage() {
             <div>
               <div className="flex items-center gap-2 text-sm font-bold text-brand-blue">
                 <Sparkles size={17} aria-hidden="true" />
-                {latestHomeAiBuilds.length ? '대화에서 새 추천을 만들었습니다' : '내부 부품 데이터로 미리 검증했습니다'}
+                {latestHomeAiBuilds.length ? '방금 나눈 대화로 새 추천을 만들었어요' : '내부 부품 데이터로 미리 검증했습니다'}
               </div>
               <h2 id="home-recommendations-title" className="mt-2 text-2xl font-black text-commerce-ink">검증된 추천 조합</h2>
-              <p className="mt-2 text-base text-slate-600">대표 조합을 먼저 보고 필요할 때 다른 후보와 관계도를 확인하세요.</p>
+              <p className="mt-2 text-base text-slate-600">가장 잘 맞는 조합을 먼저 보여드려요. 다른 후보로 바꾸면 무엇이 달라지는지도 함께 보여드릴게요.</p>
             </div>
             {latestHomeAiBuilds.length ? (
               <button
@@ -775,8 +775,7 @@ function PopularPartsSection() {
     <section data-testid="home-parts-section" className="mt-16" aria-labelledby="popular-parts-title">
       <div className="flex items-end justify-between gap-4">
         <div>
-          <h2 id="popular-parts-title" className="text-2xl font-black text-commerce-ink">인기 부품 랭킹</h2>
-          <p className="mt-2 text-base text-slate-600">현재 등록된 가격과 벤치마크 근거를 함께 살펴보세요.</p>
+          <h2 id="popular-parts-title" className="text-2xl font-black text-commerce-ink">추천하는 부품</h2>
         </div>
         <Link to="/parts" className="hidden min-h-11 items-center gap-1 text-sm font-black text-brand-blue hover:underline sm:inline-flex">
           전체 부품 보기
@@ -785,7 +784,7 @@ function PopularPartsSection() {
       </div>
 
       {partsQuery.isLoading ? (
-        <div className="mt-6 grid grid-cols-2 gap-4 sm:grid-cols-4 lg:grid-cols-6" aria-label="인기 부품 불러오는 중">
+        <div className="mt-6 grid grid-cols-2 gap-4 sm:grid-cols-4 lg:grid-cols-6" aria-label="추천 부품 불러오는 중">
           {Array.from({ length: 6 }, (_, index) => (
             <div key={index} className="h-64 animate-pulse rounded-lg bg-slate-200" />
           ))}
