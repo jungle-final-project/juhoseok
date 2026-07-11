@@ -436,7 +436,7 @@ MVP 기준 결정값:
 
 ### build_graph_layouts
 
-목적: 관리자 화면에서 고정한 견적 관계도 category 기준 노드 배치를 저장한다.
+목적: 관리자 화면에서 고정한 견적 관계도 category 기준 노드 배치와 3D 슬롯 보드의 커넥터 앵커·부품 장착 좌표를 저장한다.
 
 Owner: 1번, 관리자 shell 협업 5번
 
@@ -446,6 +446,8 @@ Owner: 1번, 관리자 shell 협업 5번
 | `public_id` | `UUID` | no | - | 외부 ID |
 | `layout_key` | `VARCHAR(50)` | no | - | 배치 키. v1은 `DEFAULT` 1개 |
 | `positions_json` | `JSONB` | no | - | `{ "CPU": { "x": 20, "y": 170 } }` 형태 category 좌표 |
+| `anchors_json` | `JSONB` | no | - | `{ "GPU": { "card": { "x": 24, "y": 84 }, "part": { "x": 40, "y": 55 } } }` 형태 3D 커넥터 앵커 좌표. 기본값은 `{}` |
+| `mounts_json` | `JSONB` | no | - | `{ "GPU": { "part": { "x": 29.7, "y": 48.9, "w": 22.5, "h": 20, "rotationZ": 0, "tiltX": 0, "tiltY": 0 }, "zone": { "x": 28, "y": 46, "w": 28, "h": 17, "points": [{ "x": 28, "y": 48 }, { "x": 54, "y": 46 }, { "x": 56, "y": 61 }, { "x": 30, "y": 63 }] } } }` 형태 3D 장착 위치·크기·방향 좌표. 기본값은 `{}` |
 | `created_by` | `BIGINT` | yes | `users.id` | 최초 저장 관리자 |
 | `updated_by` | `BIGINT` | yes | `users.id` | 마지막 수정 관리자 |
 | `created_at` | `TIMESTAMPTZ` | no | - | 생성 시각 |
@@ -461,6 +463,12 @@ MVP 기준 결정값:
 
 - 저장 기준은 node id가 아니라 `category` 키다. 예: `CPU`, `MOTHERBOARD`, `RAM`, `GPU`, `STORAGE`, `PSU`, `CASE`, `COOLER`, `PRICE`.
 - `positions_json`은 UI layout 설정을 저장하기 위한 가변 JSONB다. 이 값은 부품 관계나 FK를 숨기는 용도가 아니며, 관계도 렌더링 좌표만 가진다.
+- `anchors_json`은 3D 카드와 실제 부품 사이 connector의 끝점 좌표만 가진다. 좌표계는 3D scene 기준 0~100 percent다.
+- `mounts_json`은 3D 슬롯 보드의 실제 부품 이미지 위치·크기·2.5D 방향과 장착 공간 안내선 좌표만 가진다. 편집 지원 category는 `CPU`, `MOTHERBOARD`, `RAM`, `GPU`, `STORAGE`, `PSU`, `CASE`, `COOLER`이며 `PRICE`는 제외한다. 이 값은 호환성 판정이나 부품 스펙·이미지 경로의 출처로 쓰지 않는다.
+- `mounts_json.*.part`의 `x/y/w/h`는 3D scene 기준 0~100 percent다. `x/y/w`는 필수이고 `h`는 이전 저장 데이터 호환을 위해 선택 필드이며, 너비와 높이는 0보다 커야 한다. `rotationZ`는 -180~180도, `tiltX/tiltY`는 -30~30도이고 세 각도도 선택 필드다.
+- `h`가 없는 이전 저장값은 category별 기본 높이 `CASE=35.71`, `MOTHERBOARD=57.50`, `CPU=19.05`, `STORAGE=17.86`, `RAM=23.81`, `PSU=28.57`, `GPU=37.40`, `COOLER=26.19` percent로 보정하며 누락된 각도는 0도로 보정한다.
+- RAM 이외 category의 `zone`은 top-left, top-right, bottom-right, bottom-left 순서의 단일 4점 polygon을 사용한다. `points`가 없으면 `x/y/w/h` 사각형에서 자동 생성하고, `points`가 있으면 `x/y/w/h`는 points의 bounding box다.
+- `mounts_json.RAM.zone.slots`는 3D scene 기준 DIMM 시각 슬롯 4개다. 저장 입력의 각 slot은 `slotIndex` 1~4와 `x/y/w/h` 또는 4점 `points`를 가지며 서버는 두 표현을 모두 포함하도록 정규화한다. RAM `zone.x/y/w/h`는 4개 슬롯 전체의 bounding box다. `slots`가 없으면 기존 `x/y/w/h` 또는 `points`를 4등분해 fallback slots를 만든다. RAM 이외 category는 `slots`를 저장할 수 없다.
 - `PRICE`는 `parts.category` 값이 아니라 예산/총액 제약을 표시하는 관계도 전용 pseudo node category다. `parts.category`나 `build_items.category`에 `PRICE`를 저장하지 않는다.
 - 사용자/홈 관계도 API는 `build_graph_layouts.layout_key = 'DEFAULT'` 좌표를 `nodes[].position`으로 내려준다.
 - 저장된 좌표가 없는 category는 서버 기본 좌표로 보정한다.
@@ -2154,6 +2162,8 @@ JSONB 허용 대상:
 - `requirements.parsed_context`
 - `builds.warnings`
 - `build_graph_layouts.positions_json`
+- `build_graph_layouts.anchors_json`
+- `build_graph_layouts.mounts_json`
 - `parts.attributes`
 - `price_snapshots.raw_payload`
 - `part_external_offers.raw_payload`
@@ -2660,9 +2670,16 @@ V96__support_chat_rooms_split.sql
 V97__support_chat_rooms_backfill_repair.sql
 V98__quote_audit_p0_attribute_backfill.sql
 V108__visit_support_reservations_exact_time.sql
+V109__motherboard_form_factor_backfill.sql
+V110__motherboard_m2_slots_backfill.sql
+V111__game_fps_gap_backfill.sql
+V112__game_fps_matrix_completion.sql
+V113__builds_soft_delete.sql
+V114__build_graph_layout_anchors.sql
+V115__build_graph_layout_mounts.sql
 ```
 
-`V93`은 추천 드리프트 스냅샷(MLOps 단계3, PR #72)이다. `V94`는 ACTIVE 메인보드 60개의 `attributes.memorySlots`(DIMM 슬롯 수)를 제조사 공식 스펙 웹 검증 기반으로 백필한다. 램 슬롯 초과 검사(compatibility tool)는 이 값이 있는 보드에서만 동작하며, 값이 없는 보드(신규 인테이크 유입)는 검사를 생략한다. RAM 상품의 스틱 수는 `attributes.moduleCount`(킷 구성, 예: 16Gx2 = 2)와 수량의 곱으로 센다. `V95`~`V97`은 사용자-관리자 support chat 전용 테이블 분리와 백필 보정 migration이고, `V108`은 방문 지원 예약의 정확한 시작 시각을 추가한다.
+`V93`은 추천 드리프트 스냅샷(MLOps 단계3, PR #72)이다. `V94`는 ACTIVE 메인보드 60개의 `attributes.memorySlots`(DIMM 슬롯 수)를 제조사 공식 스펙 웹 검증 기반으로 백필한다. 램 슬롯 초과 검사(compatibility tool)는 이 값이 있는 보드에서만 동작하며, 값이 없는 보드(신규 인테이크 유입)는 검사를 생략한다. RAM 상품의 스틱 수는 `attributes.moduleCount`(킷 구성, 예: 16Gx2 = 2)와 수량의 곱으로 센다. `V95`~`V97`은 사용자-관리자 support chat 전용 테이블 분리와 백필 보정 migration이고, `V108`은 방문 지원 예약의 정확한 시작 시각을 추가한다. `V114`는 `anchors_json`, `V115`는 `mounts_json`을 `build_graph_layouts`에 추가한다.
 
 `V33`과 `V69`~`V89`는 의도적 공번(결번)이다. 특히 `V69`~`V89`는 병렬 PR(PC Agent 통합 계열)과의 migration 번호 충돌을 피하기 위해 건너뛰었으므로 새 migration을 이 구간 번호로 만들지 않는다(다음 번호는 `V98`부터).
 

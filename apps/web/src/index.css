@@ -455,6 +455,20 @@ background:
     opacity 0.25s ease;
 }
 
+.iso-part-transform {
+  transform:
+    rotateZ(var(--rotation-z, 0deg))
+    rotateX(var(--tilt-x, 0deg))
+    rotateY(var(--tilt-y, 0deg));
+  transform-origin: center;
+  transform-style: preserve-3d;
+  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.iso-part-transform .iso-part-img {
+  backface-visibility: hidden;
+}
+
 .iso-part[data-hovered='true'] {
   transform: translateY(-5px);
 }
@@ -469,9 +483,8 @@ background:
 }
 
 /* AI 부품 위치 강조: 선택/호환 상태와 분리된 읽기 전용 시각 상태다. */
-.slot-board-focus-scope[data-ai-focus-active='true'][data-ai-focus-motherboard='false'] > svg,
-.slot-board-focus-scope[data-ai-focus-active='true'][data-ai-focus-motherboard='false'] > [data-testid='slot-board-motherboard-art'],
-.slot-board-focus-scope[data-ai-focus-active='true'][data-ai-focus-motherboard='false'] > [data-testid='slot-board-motherboard-highlight'] {
+.slot-board-focus-scope[data-ai-focus-active='true'][data-ai-focus-motherboard='false'] [data-testid='slot-board-motherboard-art'],
+.slot-board-focus-scope[data-ai-focus-active='true'][data-ai-focus-motherboard='false'] [data-testid='slot-board-motherboard-highlight'] {
   opacity: 0.3;
   filter: grayscale(1) saturate(0.1);
   transition: opacity 180ms ease, filter 180ms ease;
@@ -687,6 +700,7 @@ background:
 
 @media (prefers-reduced-motion: reduce) {
   .iso-part,
+  .iso-part-transform,
   .iso-part-img,
   .slot-board-iso-scene-highlight,
   .slot-problem-marker,

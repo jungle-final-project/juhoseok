@@ -143,6 +143,31 @@ class AdminControllerTest {
                         "CPU", Map.of("x", 120, "y", 180),
                         "GPU", Map.of("x", 460, "y", 320)
                 ),
+                "mounts", Map.of(
+                        "GPU", Map.of(
+                                "part", Map.of(
+                                        "x", 31.5,
+                                        "y", 49.25,
+                                        "w", 24.75,
+                                        "h", 20.0,
+                                        "rotationZ", 18.0,
+                                        "tiltX", -12.0,
+                                        "tiltY", 8.0
+                                ),
+                                "zone", Map.of(
+                                        "x", 28.0,
+                                        "y", 47.5,
+                                        "w", 28.0,
+                                        "h", 13.5,
+                                        "points", List.of(
+                                                Map.of("x", 28.0, "y", 47.5),
+                                                Map.of("x", 56.0, "y", 47.5),
+                                                Map.of("x", 56.0, "y", 61.0),
+                                                Map.of("x", 28.0, "y", 61.0)
+                                        )
+                                )
+                        )
+                ),
                 "updatedAt", "2026-07-03T00:00:00Z"
         ));
 
@@ -152,7 +177,12 @@ class AdminControllerTest {
                 .andExpect(jsonPath("$.layoutKey").value("DEFAULT"))
                 .andExpect(jsonPath("$.source").value("SAVED"))
                 .andExpect(jsonPath("$.positions.CPU.x").value(120))
-                .andExpect(jsonPath("$.positions.GPU.y").value(320));
+                .andExpect(jsonPath("$.positions.GPU.y").value(320))
+                .andExpect(jsonPath("$.mounts.GPU.part.x").value(31.5))
+                .andExpect(jsonPath("$.mounts.GPU.part.h").value(20.0))
+                .andExpect(jsonPath("$.mounts.GPU.part.rotationZ").value(18.0))
+                .andExpect(jsonPath("$.mounts.GPU.zone.h").value(13.5))
+                .andExpect(jsonPath("$.mounts.GPU.zone.points[1].x").value(56.0));
 
         verify(currentUserService).requireAdmin(ADMIN_TOKEN);
         verify(buildGraphLayoutService).getDefaultLayout();
@@ -169,6 +199,31 @@ class AdminControllerTest {
                 ),
                 "anchors", Map.of(
                         "GPU", Map.of("card", Map.of("x", 24, "y", 84), "part", Map.of("x", 40, "y", 55))
+                ),
+                "mounts", Map.of(
+                        "GPU", Map.of(
+                                "part", Map.of(
+                                        "x", 31.5,
+                                        "y", 49.25,
+                                        "w", 24.75,
+                                        "h", 20.0,
+                                        "rotationZ", 18.0,
+                                        "tiltX", -12.0,
+                                        "tiltY", 8.0
+                                ),
+                                "zone", Map.of(
+                                        "x", 28.0,
+                                        "y", 47.5,
+                                        "w", 28.0,
+                                        "h", 13.5,
+                                        "points", List.of(
+                                                Map.of("x", 28.0, "y", 47.5),
+                                                Map.of("x", 56.0, "y", 47.5),
+                                                Map.of("x", 56.0, "y", 61.0),
+                                                Map.of("x", 28.0, "y", 61.0)
+                                        )
+                                )
+                        )
                 )
         ));
 
@@ -186,6 +241,31 @@ class AdminControllerTest {
                                       "card": { "x": 24, "y": 84 },
                                       "part": { "x": 40, "y": 55 }
                                     }
+                                  },
+                                  "mounts": {
+                                    "GPU": {
+                                      "part": {
+                                        "x": 31.5,
+                                        "y": 49.25,
+                                        "w": 24.75,
+                                        "h": 20.0,
+                                        "rotationZ": 18.0,
+                                        "tiltX": -12.0,
+                                        "tiltY": 8.0
+                                      },
+                                      "zone": {
+                                        "x": 28.0,
+                                        "y": 47.5,
+                                        "w": 28.0,
+                                        "h": 13.5,
+                                        "points": [
+                                          { "x": 28.0, "y": 47.5 },
+                                          { "x": 56.0, "y": 47.5 },
+                                          { "x": 56.0, "y": 61.0 },
+                                          { "x": 28.0, "y": 61.0 }
+                                        ]
+                                      }
+                                    }
                                   }
                                 }
                                 """))
@@ -194,7 +274,12 @@ class AdminControllerTest {
                 .andExpect(jsonPath("$.positions.CPU.x").value(140))
                 .andExpect(jsonPath("$.positions.GPU.y").value(340))
                 .andExpect(jsonPath("$.anchors.GPU.card.x").value(24))
-                .andExpect(jsonPath("$.anchors.GPU.part.y").value(55));
+                .andExpect(jsonPath("$.anchors.GPU.part.y").value(55))
+                .andExpect(jsonPath("$.mounts.GPU.part.w").value(24.75))
+                .andExpect(jsonPath("$.mounts.GPU.part.h").value(20.0))
+                .andExpect(jsonPath("$.mounts.GPU.part.tiltX").value(-12.0))
+                .andExpect(jsonPath("$.mounts.GPU.zone.x").value(28.0))
+                .andExpect(jsonPath("$.mounts.GPU.zone.points[2].y").value(61.0));
 
         verify(currentUserService).requireAdmin(ADMIN_TOKEN);
         verify(buildGraphLayoutService).saveDefaultLayout(anyMap(), eq(ADMIN));

@@ -22,34 +22,141 @@ export type SlotBoardPosition = {
 // (관리자 배치 페이지의 캔버스 배경 전용 — 실장도 보드는 인라인 아트를 쓴다)
 export const SLOT_BOARD_BG = '/slot-board/backgrounds/topology-board-bg.svg';
 
-/** 등각 실장 씬 배경. viewBox 1600x840 기준으로 아래 SLOT_ISO_ART 좌표가 맞춰져 있다. */
+/** 등각 실장 씬 배경. 관리자·사용자 UI가 공통 1600x840 논리 캔버스에 100% 크기로 매핑한다. */
 export const SLOT_BOARD_ISO_SCENE = '/slot-board/iso/scene-board.svg';
 export const SLOT_BOARD_ISO_SCENE_HIGHLIGHT = '/slot-board/iso/scene-board-blue-highlight.svg';
 
 export type SlotIsoArt = {
   src: string;
-  /** 씬(1600x840) 기준 아트 top-left % 좌표 */
+  /** 논리 씬(1600x840) 기준 아트 top-left % 좌표 */
   x: number;
   y: number;
   /** 씬 너비 대비 아트 너비 % */
   w: number;
+  /** 씬 높이 대비 아트 높이 %. 현재 이미지의 고유 비율을 1600x840 scene에 맞춰 환산한다. */
+  h: number;
+  rotationZ?: number;
+  tiltX?: number;
+  tiltY?: number;
   /** 장착 모션: 수직 드롭 / 베이 슬라이드 / 크로스페이드 */
   mount: 'drop' | 'slide' | 'fade';
   /** 쌓임 순서. 케이스가 가장 뒤, 쿨러가 가장 앞. */
   z: number;
 };
 
-// 씬의 소켓 프린트 위치(CPU 소켓, RAM 슬롯, PCIe, M.2, PSU 베이)에 맞춘 고정 좌표.
-// 관리자 드래그 좌표는 콜아웃 카드에만 적용되고, 이 물리 위치는 바뀌지 않는다.
+export type SlotBoardMountPart = {
+  x: number;
+  y: number;
+  w: number;
+  h?: number;
+  rotationZ?: number;
+  tiltX?: number;
+  tiltY?: number;
+};
+
+export type SlotBoardMountPoint = {
+  x: number;
+  y: number;
+};
+
+export type SlotBoardMountSlot = {
+  slotIndex: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  points: SlotBoardMountPoint[];
+};
+
+export type SlotBoardMountZone = {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  points?: SlotBoardMountPoint[];
+  slots?: SlotBoardMountSlot[];
+};
+
+export type SlotBoardMount = {
+  part: SlotBoardMountPart;
+  zone: SlotBoardMountZone;
+};
+
+export type SlotBoardMounts = Partial<Record<PartCategory, SlotBoardMount>>;
+
+// 씬의 소켓 프린트 위치(CPU 소켓, RAM 슬롯, PCIe, M.2, PSU 베이)에 맞춘 기본 좌표.
+// 저장된 관리자 mounts가 없거나 조회에 실패하면 이 값을 3D 보기의 fallback으로 사용한다.
 export const SLOT_ISO_ART: Record<PartCategory, SlotIsoArt> = {
-  CASE: { src: '/slot-board/iso-hd/case.svg', x: 69, y: 30, w: 20, mount: 'fade', z: 1 },
-  MOTHERBOARD: { src: '/slot-board/iso-hd/motherboard.svg', x: 15, y: 26.2, w: 57.5, mount: 'fade', z: 2 },
-  CPU: { src: '/slot-board/iso-hd/cpu.svg', x: 31.2, y: 31.7, w: 15, mount: 'drop', z: 3 },
-  STORAGE: { src: '/slot-board/iso-hd/ssd.svg', x: 49.6, y: 48.9, w: 15, mount: 'drop', z: 3 },
-  RAM: { src: '/slot-board/iso-hd/ram.svg', x: 52.9, y: 29.8, w: 13.75, mount: 'drop', z: 4 },
-  PSU: { src: '/slot-board/iso-hd/psu.svg', x: 66.6, y: 61.3, w: 20, mount: 'slide', z: 4 },
-  GPU: { src: '/slot-board/iso-hd/gpu.svg', x: 29.7, y: 48.9, w: 22.5, mount: 'drop', z: 5 },
-  COOLER: { src: '/slot-board/iso-hd/cooler.svg', x: 30.6, y: 25, w: 16.25, mount: 'drop', z: 6 }
+  CASE: { src: '/slot-board/iso-hd/case.svg', x: 69, y: 30, w: 20, h: 35.71, mount: 'fade', z: 1 },
+  MOTHERBOARD: { src: '/slot-board/iso-hd/motherboard.svg', x: 15, y: 26.2, w: 57.5, h: 57.5, mount: 'fade', z: 2 },
+  CPU: { src: '/slot-board/iso-hd/cpu.svg', x: 31.2, y: 31.7, w: 15, h: 19.05, mount: 'drop', z: 3 },
+  STORAGE: { src: '/slot-board/iso-hd/ssd.svg', x: 49.6, y: 48.9, w: 15, h: 17.86, mount: 'drop', z: 3 },
+  RAM: { src: '/slot-board/iso-hd/ram.svg', x: 52.9, y: 29.8, w: 13.75, h: 23.81, mount: 'drop', z: 4 },
+  PSU: { src: '/slot-board/iso-hd/psu.svg', x: 66.6, y: 61.3, w: 20, h: 28.57, mount: 'slide', z: 4 },
+  GPU: { src: '/slot-board/iso-hd/gpu.svg', x: 29.7, y: 48.9, w: 22.5, h: 37.4, mount: 'drop', z: 5 },
+  COOLER: { src: '/slot-board/iso-hd/cooler.svg', x: 30.6, y: 25, w: 16.25, h: 26.19, mount: 'drop', z: 6 }
+};
+
+export const SLOT_BOARD_MOUNT_CATEGORIES: PartCategory[] = ['CPU', 'MOTHERBOARD', 'RAM', 'GPU', 'STORAGE', 'PSU', 'CASE', 'COOLER'];
+
+const DEFAULT_PART_MOUNTS = SLOT_BOARD_MOUNT_CATEGORIES.reduce((result, category) => {
+  const art = SLOT_ISO_ART[category];
+  result[category] = {
+    part: {
+      x: art.x,
+      y: art.y,
+      w: art.w,
+      h: art.h,
+      rotationZ: 0,
+      tiltX: 0,
+      tiltY: 0
+    },
+    zone: {
+      x: art.x,
+      y: art.y,
+      w: art.w,
+      h: art.h,
+      points: rectangleMountPoints(art.x, art.y, art.w, art.h)
+    }
+  };
+  return result;
+}, {} as SlotBoardMounts);
+
+export const SLOT_BOARD_DEFAULT_MOUNTS: SlotBoardMounts = {
+  ...DEFAULT_PART_MOUNTS,
+  GPU: {
+    part: { x: SLOT_ISO_ART.GPU.x, y: SLOT_ISO_ART.GPU.y, w: SLOT_ISO_ART.GPU.w, h: SLOT_ISO_ART.GPU.h, rotationZ: 0, tiltX: 0, tiltY: 0 },
+    zone: { x: 28, y: 48, w: 26, h: 13, points: rectangleMountPoints(28, 48, 26, 13) }
+  },
+  RAM: {
+    part: { x: SLOT_ISO_ART.RAM.x, y: SLOT_ISO_ART.RAM.y, w: SLOT_ISO_ART.RAM.w, h: SLOT_ISO_ART.RAM.h, rotationZ: 0, tiltX: 0, tiltY: 0 },
+    zone: mountZoneFromSlots([
+      mountSlotFromPoints(1, [
+        { x: 52.2, y: 31.0 },
+        { x: 54.2, y: 31.4 },
+        { x: 54.6, y: 48.7 },
+        { x: 52.6, y: 48.2 }
+      ]),
+      mountSlotFromPoints(2, [
+        { x: 55.0, y: 30.5 },
+        { x: 57.0, y: 30.9 },
+        { x: 57.4, y: 48.2 },
+        { x: 55.4, y: 47.7 }
+      ]),
+      mountSlotFromPoints(3, [
+        { x: 57.8, y: 30.0 },
+        { x: 59.8, y: 30.4 },
+        { x: 60.2, y: 47.7 },
+        { x: 58.2, y: 47.2 }
+      ]),
+      mountSlotFromPoints(4, [
+        { x: 60.6, y: 29.5 },
+        { x: 62.6, y: 29.9 },
+        { x: 63.0, y: 47.2 },
+        { x: 61.0, y: 46.7 }
+      ])
+    ])
+  }
 };
 
 // SelfQuote 3D 관계도 전용 콜아웃 좌표. AdminBuildGraphLayoutsPage의 편집 좌표와 분리한다.
@@ -234,6 +341,249 @@ export function slotLayoutWithPosition(slot: SlotConfig, position?: SlotBoardPos
 
 export function slotIsoCalloutLayout(slot: SlotConfig) {
   return SLOT_BOARD_ISO_CALLOUT_LAYOUTS[slot.category] ?? slot.layout;
+}
+
+export function defaultSlotBoardMounts(): SlotBoardMounts {
+  return cloneMounts(SLOT_BOARD_DEFAULT_MOUNTS);
+}
+
+export function mergeSlotBoardMounts(mounts: Record<string, SlotBoardMount | undefined> | undefined): SlotBoardMounts {
+  const next = defaultSlotBoardMounts();
+  if (!mounts) {
+    return next;
+  }
+  for (const [category, mount] of Object.entries(mounts)) {
+    if (isSlotCategory(category) && SLOT_BOARD_MOUNT_CATEGORIES.includes(category) && isSlotBoardMount(mount)) {
+      next[category] = clampSlotBoardMount(mount, category);
+    }
+  }
+  return next;
+}
+
+export function slotIsoArtFor(category: PartCategory, mounts?: SlotBoardMounts): SlotIsoArt {
+  const base = SLOT_ISO_ART[category];
+  const mount = mounts?.[category];
+  if (!mount) {
+    return base;
+  }
+  const part = clampSlotBoardMountPart(mount.part, category);
+  return {
+    ...base,
+    x: part.x,
+    y: part.y,
+    w: part.w,
+    h: part.h ?? base.h,
+    rotationZ: part.rotationZ,
+    tiltX: part.tiltX,
+    tiltY: part.tiltY
+  };
+}
+
+export function slotMountZoneFor(category: PartCategory, mounts?: SlotBoardMounts): SlotBoardMountZone | undefined {
+  const mount = mounts?.[category];
+  return mount ? clampSlotBoardMountZone(mount.zone, category) : undefined;
+}
+
+export function clampSlotBoardMount(mount: SlotBoardMount, category?: PartCategory): SlotBoardMount {
+  return {
+    part: clampSlotBoardMountPart(mount.part, category),
+    zone: clampSlotBoardMountZone(mount.zone, category)
+  };
+}
+
+export function clampSlotBoardMountPart(part: SlotBoardMountPart, category?: PartCategory): SlotBoardMountPart {
+  const w = roundMount(clamp(part.w, 1, 100));
+  const defaultHeight = category ? SLOT_ISO_ART[category].h : Math.max(1, w * 0.75);
+  const h = roundMount(clamp(Number.isFinite(Number(part.h)) ? Number(part.h) : defaultHeight, 1, 100));
+  return {
+    x: roundMount(clamp(part.x, 0, 100 - w)),
+    y: roundMount(clamp(part.y, 0, 100 - h)),
+    w,
+    h,
+    rotationZ: roundMount(clamp(Number(part.rotationZ ?? 0), -180, 180)),
+    tiltX: roundMount(clamp(Number(part.tiltX ?? 0), -30, 30)),
+    tiltY: roundMount(clamp(Number(part.tiltY ?? 0), -30, 30))
+  };
+}
+
+export function clampSlotBoardMountZone(zone: SlotBoardMountZone, category?: PartCategory): SlotBoardMountZone {
+  if (category === 'RAM' && isSlotBoardMountSlots(zone.slots)) {
+    return mountZoneFromSlots(zone.slots.map(clampMountSlot));
+  }
+  if (isSlotBoardMountPoints(zone.points)) {
+    const pointZone = mountZoneFromPoints(zone.points.map(clampMountPoint));
+    return category === 'RAM' ? { ...pointZone, slots: splitRamSlots(pointZone) } : pointZone;
+  }
+  const w = roundMount(clamp(zone.w, 1, 100));
+  const h = roundMount(clamp(zone.h, 1, 100));
+  const x = roundMount(clamp(zone.x, 0, 100 - w));
+  const y = roundMount(clamp(zone.y, 0, 100 - h));
+  const rectZone = { x, y, w, h, points: rectangleMountPoints(x, y, w, h) };
+  return category === 'RAM' ? { ...rectZone, slots: splitRamSlots(rectZone) } : rectZone;
+}
+
+function isSlotBoardMount(value: unknown): value is SlotBoardMount {
+  if (!value || typeof value !== 'object') {
+    return false;
+  }
+  const candidate = value as { part?: unknown; zone?: unknown };
+  return isSlotBoardMountPart(candidate.part) && isSlotBoardMountZone(candidate.zone);
+}
+
+function isSlotBoardMountPart(value: unknown): value is SlotBoardMountPart {
+  if (!value || typeof value !== 'object') {
+    return false;
+  }
+  const candidate = value as { x?: unknown; y?: unknown; w?: unknown; h?: unknown; rotationZ?: unknown; tiltX?: unknown; tiltY?: unknown };
+  return [candidate.x, candidate.y, candidate.w].every((entry) => Number.isFinite(Number(entry)))
+    && [candidate.h, candidate.rotationZ, candidate.tiltX, candidate.tiltY]
+      .every((entry) => entry === undefined || Number.isFinite(Number(entry)));
+}
+
+function isSlotBoardMountZone(value: unknown): value is SlotBoardMountZone {
+  if (!value || typeof value !== 'object') {
+    return false;
+  }
+  const candidate = value as { x?: unknown; y?: unknown; w?: unknown; h?: unknown; points?: unknown; slots?: unknown };
+  const hasRect = [candidate.x, candidate.y, candidate.w, candidate.h].every((entry) => Number.isFinite(Number(entry)));
+  const hasSlotsOnly = candidate.slots !== undefined && isSlotBoardMountSlots(candidate.slots);
+  return (hasRect || hasSlotsOnly)
+    && (candidate.points === undefined || isSlotBoardMountPoints(candidate.points))
+    && (candidate.slots === undefined || isSlotBoardMountSlots(candidate.slots));
+}
+
+function cloneMounts(mounts: SlotBoardMounts): SlotBoardMounts {
+  const result: SlotBoardMounts = {};
+  for (const [category, mount] of Object.entries(mounts) as Array<[PartCategory, SlotBoardMount]>) {
+    result[category] = {
+      part: { ...mount.part },
+      zone: {
+        ...mount.zone,
+        points: mount.zone.points?.map((point) => ({ ...point })),
+        slots: mount.zone.slots?.map((slot) => ({
+          ...slot,
+          points: slot.points.map((point) => ({ ...point }))
+        }))
+      }
+    };
+  }
+  return result;
+}
+
+function mountZoneFromPoints(points: SlotBoardMountPoint[]): SlotBoardMountZone {
+  const xs = points.map((point) => point.x);
+  const ys = points.map((point) => point.y);
+  const x = roundMount(Math.min(...xs));
+  const y = roundMount(Math.min(...ys));
+  const w = roundMount(Math.max(...xs) - x);
+  const h = roundMount(Math.max(...ys) - y);
+  return { x, y, w, h, points };
+}
+
+function mountZoneFromSlots(slots: SlotBoardMountSlot[]): SlotBoardMountZone {
+  const normalizedSlots = slots
+    .map(clampMountSlot)
+    .sort((a, b) => a.slotIndex - b.slotIndex);
+  const allPoints = normalizedSlots.flatMap((slot) => slot.points);
+  const baseZone = mountZoneFromPoints(allPoints);
+  return {
+    ...baseZone,
+    points: rectangleMountPoints(baseZone.x, baseZone.y, baseZone.w, baseZone.h),
+    slots: normalizedSlots
+  };
+}
+
+function splitRamSlots(zone: SlotBoardMountZone): SlotBoardMountSlot[] {
+  const slotWidth = zone.w / 4;
+  return [0, 1, 2, 3].map((index) => mountSlotFromRect(index + 1, zone.x + slotWidth * index, zone.y, slotWidth, zone.h));
+}
+
+function mountSlotFromRect(slotIndex: number, x: number, y: number, w: number, h: number): SlotBoardMountSlot {
+  return {
+    slotIndex,
+    x: roundMount(x),
+    y: roundMount(y),
+    w: roundMount(w),
+    h: roundMount(h),
+    points: rectangleMountPoints(x, y, w, h)
+  };
+}
+
+function mountSlotFromPoints(slotIndex: number, points: SlotBoardMountPoint[]): SlotBoardMountSlot {
+  const zone = mountZoneFromPoints(points.map(clampMountPoint));
+  return {
+    slotIndex,
+    x: zone.x,
+    y: zone.y,
+    w: zone.w,
+    h: zone.h,
+    points: zone.points ?? rectangleMountPoints(zone.x, zone.y, zone.w, zone.h)
+  };
+}
+
+function clampMountSlot(slot: SlotBoardMountSlot): SlotBoardMountSlot {
+  const slotIndex = Math.round(clamp(slot.slotIndex, 1, 4));
+  if (isSlotBoardMountPoints(slot.points)) {
+    return mountSlotFromPoints(slotIndex, slot.points);
+  }
+  return mountSlotFromRect(slotIndex, slot.x, slot.y, slot.w, slot.h);
+}
+
+function rectangleMountPoints(x: number, y: number, w: number, h: number): SlotBoardMountPoint[] {
+  return [
+    { x: roundMount(x), y: roundMount(y) },
+    { x: roundMount(x + w), y: roundMount(y) },
+    { x: roundMount(x + w), y: roundMount(y + h) },
+    { x: roundMount(x), y: roundMount(y + h) }
+  ];
+}
+
+function clampMountPoint(point: SlotBoardMountPoint): SlotBoardMountPoint {
+  return {
+    x: roundMount(clamp(point.x, 0, 100)),
+    y: roundMount(clamp(point.y, 0, 100))
+  };
+}
+
+function isSlotBoardMountSlots(value: unknown): value is SlotBoardMountSlot[] {
+  if (!Array.isArray(value) || value.length !== 4) {
+    return false;
+  }
+  const indexes = new Set<number>();
+  for (const slot of value) {
+    if (!isSlotBoardMountSlot(slot)) {
+      return false;
+    }
+    indexes.add(Math.round(Number(slot.slotIndex)));
+  }
+  return indexes.size === 4 && [1, 2, 3, 4].every((index) => indexes.has(index));
+}
+
+function isSlotBoardMountSlot(value: unknown): value is SlotBoardMountSlot {
+  if (!value || typeof value !== 'object') {
+    return false;
+  }
+  const candidate = value as { slotIndex?: unknown; x?: unknown; y?: unknown; w?: unknown; h?: unknown; points?: unknown };
+  const slotIndex = Number(candidate.slotIndex);
+  const hasValidIndex = Number.isFinite(slotIndex) && slotIndex >= 1 && slotIndex <= 4;
+  const hasRect = [candidate.x, candidate.y, candidate.w, candidate.h].every((entry) => Number.isFinite(Number(entry)));
+  return hasValidIndex && (isSlotBoardMountPoints(candidate.points) || hasRect);
+}
+
+function isSlotBoardMountPoints(value: unknown): value is SlotBoardMountPoint[] {
+  return Array.isArray(value) && value.length === 4 && value.every(isSlotBoardMountPoint);
+}
+
+function isSlotBoardMountPoint(value: unknown): value is SlotBoardMountPoint {
+  if (!value || typeof value !== 'object') {
+    return false;
+  }
+  const candidate = value as { x?: unknown; y?: unknown };
+  return [candidate.x, candidate.y].every((entry) => Number.isFinite(Number(entry)));
+}
+
+function roundMount(value: number) {
+  return Math.round(value * 100) / 100;
 }
 
 function clamp(value: number, min: number, max: number) {

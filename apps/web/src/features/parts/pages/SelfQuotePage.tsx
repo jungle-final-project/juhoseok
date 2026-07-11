@@ -134,7 +134,7 @@ function SelfQuoteSlotBoardPage() {
     retry: false
   });
 
-  // 관리자가 배치한 3D 커넥터 앵커. 실패/미저장이어도 IsoCardConnector는 자동 계산으로 폴백한다.
+  // 관리자가 배치한 3D 커넥터 앵커와 부품 mount. 실패/미저장 시 슬롯 보드 기본값으로 폴백한다.
   const anchorQuery = useQuery({
     queryKey: ['build-graph-layout-default'],
     queryFn: getBuildGraphLayoutDefault,
@@ -402,7 +402,7 @@ function SelfQuoteSlotBoardPage() {
         ) : null}
 
         {/* 본문: 체크리스트(품목 지도) + 보드(보조 그래프) + AI 상담 패널. */}
-        <div className="grid gap-4 lg:grid-cols-[360px_minmax(0,1fr)_360px] lg:items-start">
+        <div className="grid gap-4 xl:grid-cols-[300px_minmax(420px,1fr)_300px] xl:items-start 2xl:grid-cols-[360px_minmax(0,1fr)_360px]">
           <QuoteChecklist
             draftItems={draftItems}
             selectedCategory={selectedCategory}
@@ -433,6 +433,7 @@ function SelfQuoteSlotBoardPage() {
               isQuantityPending={updateQuantityMutation.isPending}
               graph={graphQuery.data}
               connectorAnchors={anchorQuery.data?.anchors}
+              mounts={anchorQuery.data?.mounts}
             />
           </div>
           <div className="min-h-0 lg:h-[800px]">

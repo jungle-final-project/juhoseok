@@ -1,5 +1,7 @@
 import unittest
 
+import yaml
+
 from tools import validate_openapi
 
 
@@ -33,6 +35,33 @@ class ValidateOpenApiContractTest(unittest.TestCase):
         ]:
             with self.subTest(schema_name=schema_name):
                 self.assertIn(schema_name, validate_openapi.REQUIRED_SCHEMAS)
+
+    def test_build_graph_mount_save_schema_accepts_normalizable_zone_inputs(self) -> None:
+        document = yaml.safe_load(validate_openapi.OPENAPI_PATH.read_text())
+        schemas = document["components"]["schemas"]
+
+        save_mounts_ref = schemas["BuildGraphLayoutSaveRequest"]["properties"]["mounts"]["$ref"]
+        self.assertEqual(
+            save_mounts_ref,
+            "#/components/schemas/BuildGraphLayoutMountsSaveDto",
+        )
+        self.assertEqual(
+            schemas["BuildGraphLayoutMountZoneSaveDto"]["anyOf"],
+            [
+                {"required": ["x", "y", "w", "h"]},
+                {"required": ["points"]},
+                {"required": ["slots"]},
+            ],
+        )
+        slot_save_schema = schemas["BuildGraphLayoutMountSlotSaveDto"]
+        self.assertEqual(set(slot_save_schema["required"]), {"slotIndex"})
+        self.assertEqual(
+            slot_save_schema["anyOf"],
+            [
+                {"required": ["x", "y", "w", "h"]},
+                {"required": ["points"]},
+            ],
+        )
 
 
 if __name__ == "__main__":

@@ -709,6 +709,67 @@ test('toggles the slot board across 배치도/실장도/3D views and persists th
   await expect(page.getByRole('radio', { name: '배치도' })).toHaveAttribute('aria-checked', 'true');
 });
 
+test('keeps the existing iso-hd SVG component art and scene board in the 3D view', async ({ page, request }) => {
+  await loginAsUser(page);
+  await page.route('**/api/quote-drafts/current**', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(fullDraft) });
+  });
+  await page.route('**/api/parts**', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items: [], page: 0, size: 20, total: 0 }) });
+  });
+
+  const expectedSources = {
+    CPU: '/slot-board/iso-hd/cpu.svg',
+    MOTHERBOARD: '/slot-board/iso-hd/motherboard.svg',
+    RAM: '/slot-board/iso-hd/ram.svg',
+    GPU: '/slot-board/iso-hd/gpu.svg',
+    STORAGE: '/slot-board/iso-hd/ssd.svg',
+    PSU: '/slot-board/iso-hd/psu.svg',
+    CASE: '/slot-board/iso-hd/case.svg',
+    COOLER: '/slot-board/iso-hd/cooler.svg'
+  } as const;
+
+  await page.goto('/self-quote');
+  await page.getByRole('radio', { name: '3D' }).click();
+
+  await expect(page.getByTestId('slot-board-motherboard-art')).toHaveAttribute('style', /slot-board\/iso\/scene-board\.svg/);
+  const sceneResponse = await request.get('/slot-board/iso/scene-board.svg');
+  expect(sceneResponse.ok()).toBeTruthy();
+  expect(sceneResponse.headers()['content-type']).toContain('image/svg+xml');
+
+  for (const [category, expectedSource] of Object.entries(expectedSources)) {
+    const image = page.getByTestId(`iso-part-${category}`).locator('img');
+    await expect(image).toHaveAttribute('src', expectedSource);
+    const response = await request.get(expectedSource);
+    expect(response.ok()).toBeTruthy();
+    expect(response.headers()['content-type']).toContain('image/svg+xml');
+  }
+});
+
+test('keeps the 3D scene at least 420px wide at 1024px and 1280px viewports', async ({ page }) => {
+  await loginAsUser(page);
+  await page.addInitScript(() => {
+    localStorage.setItem('buildgraph.selfQuote.slotBoardVisualMode', 'isometric');
+  });
+  await page.route('**/api/quote-drafts/current**', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(fullDraft) });
+  });
+  await page.route('**/api/parts**', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items: [], page: 0, size: 20, total: 0 }) });
+  });
+
+  for (const width of [1024, 1280]) {
+    await page.setViewportSize({ width, height: 1000 });
+    await page.goto('/self-quote');
+    const scene = page.getByTestId('slot-board-isometric-scene');
+    await expect(scene).toBeVisible();
+    const box = await scene.boundingBox();
+    if (!box) throw new Error(`${width}px viewport의 3D scene 크기를 확인할 수 없습니다.`);
+    expect(box.width).toBeGreaterThanOrEqual(420);
+    expect(Math.abs(box.width / box.height - 40 / 21)).toBeLessThan(0.02);
+  }
+});
+
 test('aligns 3D slot cards into two equal rows', async ({ page }) => {
   await loginAsUser(page);
   await page.route('**/api/quote-drafts/current**', async (route) => {
@@ -934,6 +995,12 @@ test('uses admin-placed anchors for the 3D connector when available', async ({ p
   await page.goto('/self-quote');
   await page.getByRole('radio', { name: '3D' }).click();
 
+  await expect(page.getByTestId('iso-part-GPU')).toHaveAttribute('style', /left: 29\.7%; top: 48\.9%; width: 22\.5%; height: 37\.4%/);
+  const gpuTransform = page.getByTestId('iso-part-transform-GPU');
+  await expect(gpuTransform).toHaveAttribute('style', /--rotation-z: 0deg/);
+  await expect(gpuTransform).toHaveAttribute('style', /--tilt-x: 0deg/);
+  await expect(gpuTransform).toHaveAttribute('style', /--tilt-y: 0deg/);
+
   await page.getByTestId('slot-GPU').getByRole('button', { name: 'GPU 슬롯 열기' }).click();
   const connector = page.getByTestId('iso-card-connector');
   await expect(connector).toHaveAttribute('data-category', 'GPU');
@@ -942,6 +1009,221 @@ test('uses admin-placed anchors for the 3D connector when available', async ({ p
   // cardCenter(35,91)→partPoint(40,55): dx=5 < dy=36이라 세로축을 먼저 진행하는 엘보.
   const d = await connector.locator('path').getAttribute('d');
   expect(d).toBe('M 24 84 L 24 55 L 40 55');
+});
+
+test('applies admin CPU and GPU placement, independent size, orientation, and mount polygons in 3D', async ({ page }) => {
+  await loginAsUser(page);
+  await page.route('**/api/quote-drafts/current**', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(fullDraft) });
+  });
+  await page.route('**/api/parts**', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items: [], page: 0, size: 20, total: 0 }) });
+  });
+  await page.route('**/api/build-graphs/resolve', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(problemGraphResponse()) });
+  });
+  await page.route('**/api/build-graph-layouts/default', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        layoutKey: 'DEFAULT',
+        source: 'SAVED',
+        positions: {},
+        mounts: {
+          CPU: {
+            part: { x: 22, y: 18, w: 20, h: 24, rotationZ: -20, tiltX: 10, tiltY: -6 },
+            zone: {
+              x: 21,
+              y: 17,
+              w: 22,
+              h: 26,
+              points: [
+                { x: 21, y: 18 },
+                { x: 42, y: 17 },
+                { x: 43, y: 42 },
+                { x: 22, y: 43 }
+              ]
+            }
+          },
+          GPU: {
+            part: { x: 35, y: 50, w: 26, h: 20, rotationZ: 18, tiltX: -12, tiltY: 8 },
+            zone: {
+              x: 34,
+              y: 47,
+              w: 29,
+              h: 16,
+              points: [
+                { x: 34, y: 49 },
+                { x: 63, y: 47 },
+                { x: 62, y: 63 },
+                { x: 35, y: 62 }
+              ]
+            }
+          }
+        }
+      })
+    });
+  });
+
+  await page.goto('/self-quote');
+  await page.getByRole('radio', { name: '3D' }).click();
+
+  await expect(page.getByTestId('iso-part-CPU')).toHaveAttribute('style', /left: 22%; top: 18%; width: 20%; height: 24%/);
+  const cpuTransform = page.getByTestId('iso-part-transform-CPU');
+  await expect(cpuTransform).toHaveAttribute('style', /--rotation-z: -20deg/);
+  await expect(cpuTransform).toHaveAttribute('style', /--tilt-x: 10deg/);
+  await expect(cpuTransform).toHaveAttribute('style', /--tilt-y: -6deg/);
+
+  const gpuPart = page.getByTestId('iso-part-GPU');
+  await expect(gpuPart).toHaveAttribute('style', /left: 35%; top: 50%; width: 26%; height: 20%/);
+  const gpuTransform = page.getByTestId('iso-part-transform-GPU');
+  await expect(gpuTransform).toHaveAttribute('style', /--rotation-z: 18deg/);
+  await expect(gpuTransform).toHaveAttribute('style', /--tilt-x: -12deg/);
+  await expect(gpuTransform).toHaveAttribute('style', /--tilt-y: 8deg/);
+
+  await page.getByTestId('slot-CPU').getByRole('button', { name: 'CPU 슬롯 열기' }).click();
+  await expect(page.getByTestId('iso-mount-zone-CPU-polygon')).toHaveAttribute('points', '21,18 42,17 43,42 22,43');
+
+  await page.getByTestId('slot-GPU').getByRole('button', { name: 'GPU 슬롯 열기' }).click();
+  const gpuZone = page.getByTestId('iso-mount-zone-GPU');
+  await expect(page.getByTestId('iso-mount-zone-GPU-polygon')).toHaveAttribute('points', '34,49 63,47 62,63 35,62');
+  const sceneCanvas = page.getByTestId('slot-board-isometric-scene');
+  const canvasBox = await sceneCanvas.boundingBox();
+  const sceneBox = await page.getByTestId('slot-board-motherboard-art').boundingBox();
+  const partLayerBox = await page.getByTestId('slot-board-isometric-parts').boundingBox();
+  const zoneBox = await gpuZone.boundingBox();
+  if (!canvasBox || !sceneBox || !partLayerBox || !zoneBox) throw new Error('3D scene과 overlay 좌표계를 확인할 수 없습니다.');
+  expect(Math.abs(canvasBox.width / canvasBox.height - 40 / 21)).toBeLessThan(0.02);
+  await expect(page.getByTestId('slot-board-motherboard-art')).toHaveCSS('background-size', '100% 100%');
+  await expect(page.getByTestId('slot-board-motherboard-highlight')).toHaveCSS('background-size', '100% 100%');
+  for (const overlayBox of [sceneBox, partLayerBox, zoneBox]) {
+    expect(Math.abs(overlayBox.x - canvasBox.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(overlayBox.y - canvasBox.y)).toBeLessThanOrEqual(1);
+    expect(Math.abs(overlayBox.width - canvasBox.width)).toBeLessThanOrEqual(1);
+    expect(Math.abs(overlayBox.height - canvasBox.height)).toBeLessThanOrEqual(1);
+  }
+  expect(Math.abs(zoneBox.x - sceneBox.x)).toBeLessThanOrEqual(1);
+  expect(Math.abs(zoneBox.y - sceneBox.y)).toBeLessThanOrEqual(1);
+  expect(Math.abs(zoneBox.width - sceneBox.width)).toBeLessThanOrEqual(1);
+  expect(Math.abs(zoneBox.height - sceneBox.height)).toBeLessThanOrEqual(1);
+  const connectorPath = page.getByTestId('iso-card-connector').locator('path');
+  await expect.poll(() => connectorPath.getAttribute('d')).toMatch(/L 48\.14 59\.16$/);
+
+  await page.getByTestId('iso-part-marker-GPU').click();
+  await expect(page.getByTestId('slot-problem-popover')).toHaveAttribute('style', /--problem-x: 62%; --problem-y: 51%/);
+});
+
+test('falls back to a rectangular GPU mount polygon when the saved zone omits points', async ({ page }) => {
+  await loginAsUser(page);
+  await page.route('**/api/quote-drafts/current**', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(fullDraft) });
+  });
+  await page.route('**/api/parts**', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items: [], page: 0, size: 20, total: 0 }) });
+  });
+  await page.route('**/api/build-graph-layouts/default', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        layoutKey: 'DEFAULT',
+        source: 'SAVED',
+        positions: {},
+        mounts: {
+          GPU: {
+            part: { x: 35, y: 50, w: 26 },
+            zone: { x: 34, y: 49, w: 29, h: 14 }
+          }
+        }
+      })
+    });
+  });
+
+  await page.goto('/self-quote');
+  await page.getByRole('radio', { name: '3D' }).click();
+  await page.getByTestId('slot-GPU').getByRole('button', { name: 'GPU 슬롯 열기' }).click();
+
+  await expect(page.getByTestId('iso-mount-zone-GPU-polygon')).toHaveAttribute('points', '34,49 63,49 63,63 34,63');
+});
+
+test('applies the four saved RAM DIMM mount polygons in the 3D view', async ({ page }) => {
+  await loginAsUser(page);
+  await page.route('**/api/quote-drafts/current**', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(fullDraft) });
+  });
+  await page.route('**/api/parts**', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items: [], page: 0, size: 20, total: 0 }) });
+  });
+  await page.route('**/api/build-graph-layouts/default', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        layoutKey: 'DEFAULT',
+        source: 'SAVED',
+        positions: {},
+        mounts: {
+          RAM: {
+            part: { x: 53, y: 31, w: 14 },
+            zone: {
+              x: 52,
+              y: 29.5,
+              w: 11.5,
+              h: 19.5,
+              slots: [
+                {
+                  slotIndex: 1,
+                  points: [
+                    { x: 52, y: 31 },
+                    { x: 54, y: 31.5 },
+                    { x: 54.5, y: 49 },
+                    { x: 52.5, y: 48.5 }
+                  ]
+                },
+                {
+                  slotIndex: 2,
+                  points: [
+                    { x: 55, y: 30.5 },
+                    { x: 57, y: 31 },
+                    { x: 57.5, y: 48.5 },
+                    { x: 55.5, y: 48 }
+                  ]
+                },
+                {
+                  slotIndex: 3,
+                  points: [
+                    { x: 58, y: 30 },
+                    { x: 60, y: 30.5 },
+                    { x: 60.5, y: 48 },
+                    { x: 58.5, y: 47.5 }
+                  ]
+                },
+                {
+                  slotIndex: 4,
+                  points: [
+                    { x: 61, y: 29.5 },
+                    { x: 63, y: 30 },
+                    { x: 63.5, y: 47.5 },
+                    { x: 61.5, y: 47 }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      })
+    });
+  });
+
+  await page.goto('/self-quote');
+  await page.getByRole('radio', { name: '3D' }).click();
+
+  await expect(page.getByTestId('iso-part-RAM')).toHaveAttribute('style', /left: 53%; top: 31%; width: 14%/);
+  await page.getByTestId('slot-RAM').getByRole('button', { name: 'RAM 슬롯 열기' }).click();
+  await expect(page.locator('[data-testid^="iso-mount-zone-RAM-slot-"][data-testid$="-polygon"]')).toHaveCount(4);
+  await expect(page.getByTestId('iso-mount-zone-RAM-slot-1-polygon')).toHaveAttribute('points', '52,31 54,31.5 54.5,49 52.5,48.5');
+  await expect(page.getByTestId('iso-mount-zone-RAM-slot-4-polygon')).toHaveAttribute('points', '61,29.5 63,30 63.5,47.5 61.5,47');
 });
 
 test('falls back to auto-computed anchors when the layout fetch fails', async ({ page }) => {
@@ -958,6 +1240,9 @@ test('falls back to auto-computed anchors when the layout fetch fails', async ({
 
   await page.goto('/self-quote');
   await page.getByRole('radio', { name: '3D' }).click();
+
+  await expect(page.getByTestId('iso-part-GPU')).toHaveAttribute('style', /left: 29\.7%; top: 48\.9%; width: 22\.5%; height: 37\.4%/);
+  await expect(page.getByTestId('iso-part-transform-GPU')).toHaveAttribute('style', /--rotation-z: 0deg/);
 
   await page.getByTestId('slot-GPU').getByRole('button', { name: 'GPU 슬롯 열기' }).click();
   const connector = page.getByTestId('iso-card-connector');

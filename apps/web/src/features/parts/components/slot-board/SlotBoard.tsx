@@ -12,12 +12,18 @@ import {
   SLOT_BOARD_ART_VIEWBOX,
   SLOT_CONFIGS,
   SLOT_ISO_ART,
+  SLOT_BOARD_MOUNT_CATEGORIES,
   isMultiItemCategory,
+  mergeSlotBoardMounts,
   slotConfigFor,
+  slotIsoArtFor,
   slotIsoCalloutLayout,
+  slotMountZoneFor,
   slotOrderNumber,
+  type SlotBoardMounts,
   type SlotConfig,
-  type SlotEdgeConfig
+  type SlotEdgeConfig,
+  type SlotIsoArt
 } from './slotBoardConfig';
 import { FusedPlateArt } from './FusedPlateArt';
 
@@ -51,6 +57,7 @@ type SlotBoardProps = {
   isQuantityPending: boolean;
   graph?: BuildGraphResolveResponse;
   connectorAnchors?: ConnectorAnchors;
+  mounts?: SlotBoardMounts;
 };
 
 export function SlotBoard({
@@ -68,7 +75,8 @@ export function SlotBoard({
   isRemovePending,
   isQuantityPending,
   graph,
-  connectorAnchors
+  connectorAnchors,
+  mounts
 }: SlotBoardProps) {
   const statusByCategory = partStatusByCategory(graph);
   const boardProblem = slotBoardProblemBanner(graph);
@@ -82,6 +90,7 @@ export function SlotBoard({
   const aiFocusLabel = aiFocusCategories
     .map((category) => slotConfigFor(category)?.label ?? category)
     .join(' · ');
+  const resolvedMounts = mergeSlotBoardMounts(mounts);
 
   useEffect(() => {
     if (isIsometric) {
@@ -171,6 +180,7 @@ export function SlotBoard({
           flashingCategories={flashingCategories}
           overlaysVisible={overlaysVisible}
           connectorAnchors={connectorAnchors}
+          mounts={resolvedMounts}
         />
       ) : isMotherboard ? (
         <MotherboardSlotBoardBody
@@ -452,7 +462,8 @@ function IsometricSlotBoardBody({
   boardProblem,
   flashingCategories,
   overlaysVisible,
-  connectorAnchors
+  connectorAnchors,
+  mounts
 }: {
   items: QuoteDraftItem[];
   selectedCategory: PartCategory | null;
@@ -469,6 +480,7 @@ function IsometricSlotBoardBody({
   flashingCategories: Set<PartCategory>;
   overlaysVisible: boolean;
   connectorAnchors?: ConnectorAnchors;
+  mounts: SlotBoardMounts;
 }) {
   const problemDetailsByCategory = slotProblemDetailsByCategory(graph);
   const [activeProblemCategory, setActiveProblemCategory] = useState<PartCategory | null>(null);
@@ -528,20 +540,29 @@ function IsometricSlotBoardBody({
           onClearSelection?.();
         }
       }}
-      className="slot-board-focus-scope relative min-h-0 flex-1 flex-col gap-2 bg-slate-50/60 p-3 lg:block lg:overflow-hidden lg:bg-[#f6fbff] lg:p-4"
+      className="slot-board-focus-scope relative flex min-h-0 flex-1 flex-col gap-2 bg-slate-50/60 p-3 lg:items-center lg:justify-center lg:overflow-hidden lg:bg-[#f6fbff] lg:p-4"
     >
+      <div
+        data-testid="slot-board-isometric-scene"
+        onClick={(event) => {
+          if (event.target === event.currentTarget && selectedCategory) {
+            onClearSelection?.();
+          }
+        }}
+        className="relative flex min-h-0 w-full flex-1 flex-col gap-2 lg:block lg:aspect-[40/21] lg:max-h-full lg:flex-none"
+      >
       <div
         data-testid="slot-board-motherboard-art"
         aria-hidden="true"
-        className="pointer-events-none absolute inset-2 z-0 hidden rounded-lg bg-contain bg-center bg-no-repeat lg:block"
-        style={{ backgroundImage: `url(${SLOT_BOARD_ISO_SCENE})` }}
+        className="pointer-events-none absolute inset-0 z-0 hidden rounded-lg bg-center bg-no-repeat lg:block"
+        style={{ backgroundImage: `url(${SLOT_BOARD_ISO_SCENE})`, backgroundSize: '100% 100%' }}
       />
       <div
         data-testid="slot-board-motherboard-highlight"
         data-active={isMotherboardSceneFocused ? 'true' : 'false'}
         aria-hidden="true"
-        className="slot-board-iso-scene-highlight pointer-events-none absolute inset-2 z-[1] hidden rounded-lg bg-contain bg-center bg-no-repeat lg:block"
-        style={{ backgroundImage: `url(${SLOT_BOARD_ISO_SCENE_HIGHLIGHT})` }}
+        className="slot-board-iso-scene-highlight pointer-events-none absolute inset-0 z-[1] hidden rounded-lg bg-center bg-no-repeat lg:block"
+        style={{ backgroundImage: `url(${SLOT_BOARD_ISO_SCENE_HIGHLIGHT})`, backgroundSize: '100% 100%' }}
       />
       <IsoPartLayer
         items={items}
@@ -552,14 +573,23 @@ function IsometricSlotBoardBody({
         selectedCategory={selectedCategory}
         focusCategories={focusCategories}
         aiFocusCategories={aiFocusSet}
+        mounts={mounts}
         onHoverChange={setHoveredCategory}
         onSlotSelect={onSlotSelect}
         onProblemOpen={openProblemDetail}
+      />
+      <IsoMountZones
+        selectedCategory={selectedCategory}
+        hoveredCategory={hoveredCategory}
+        nextCategory={nextCategory}
+        aiFocusCategories={aiFocusSet}
+        mounts={mounts}
       />
       <IsoCardConnector
         selectedCategory={hasAiFocus ? null : selectedCategory}
         status={!hasAiFocus && selectedCategory ? statusByCategory.get(selectedCategory) ?? 'PENDING' : 'PENDING'}
         anchors={connectorAnchors}
+        mounts={mounts}
       />
       {SLOT_CONFIGS.map((slot) => (
         <IsometricSlotCard
@@ -586,11 +616,11 @@ function IsometricSlotBoardBody({
       {activeProblem ? (
         <SlotProblemPopover
           detail={activeProblem}
+          mounts={mounts}
           onClose={() => setActiveProblemCategory(null)}
           onShowCandidates={() => showReplacementCandidates(activeProblem.category)}
         />
       ) : null}
-      <SlotBoardProblemBanner problem={boardProblem} />
       {celebrating ? (
         <div
           data-testid="slot-board-celebration"
@@ -598,6 +628,8 @@ function IsometricSlotBoardBody({
           className="slot-board-celebration pointer-events-none absolute inset-0 z-[15] hidden lg:block"
         />
       ) : null}
+      </div>
+      <SlotBoardProblemBanner problem={boardProblem} />
     </div>
   );
 }
@@ -843,6 +875,7 @@ function IsoPartLayer({
   selectedCategory,
   focusCategories,
   aiFocusCategories,
+  mounts,
   onHoverChange,
   onSlotSelect,
   onProblemOpen
@@ -855,6 +888,7 @@ function IsoPartLayer({
   selectedCategory: PartCategory | null;
   focusCategories: Set<PartCategory>;
   aiFocusCategories: Set<PartCategory>;
+  mounts: SlotBoardMounts;
   onHoverChange: (category: PartCategory | null) => void;
   onSlotSelect: (category: PartCategory) => void;
   onProblemOpen: (category: PartCategory) => void;
@@ -865,7 +899,7 @@ function IsoPartLayer({
   const motherboardSceneFocused = focusCategories.has('MOTHERBOARD');
 
   return (
-    <div className="pointer-events-none absolute inset-2 z-[5] hidden lg:block">
+    <div data-testid="slot-board-isometric-parts" className="pointer-events-none absolute inset-0 z-[5] hidden lg:block">
       {SLOT_CONFIGS.map((slot) => {
         const isSpotlighted = partFocusCategories.has(slot.category);
         const isAiPartSpotlighted = aiFocusCategories.has(slot.category) && slot.category !== 'MOTHERBOARD';
@@ -883,6 +917,7 @@ function IsoPartLayer({
             isAiSpotlighted={isAiPartSpotlighted}
             isAiDimmed={aiFocusCategories.size > 0 && !isAiPartSpotlighted}
             isSelected={isSelected}
+            mounts={mounts}
             problemDetail={problemDetailsByCategory.get(slot.category)}
             onHoverChange={onHoverChange}
             onSelect={() => onSlotSelect(slot.category)}
@@ -905,6 +940,7 @@ function IsoPart({
   isAiSpotlighted,
   isAiDimmed,
   isSelected,
+  mounts,
   problemDetail,
   onHoverChange,
   onSelect,
@@ -920,12 +956,13 @@ function IsoPart({
   isAiSpotlighted: boolean;
   isAiDimmed: boolean;
   isSelected: boolean;
+  mounts: SlotBoardMounts;
   problemDetail?: SlotProblemDetail;
   onHoverChange: (category: PartCategory | null) => void;
   onSelect: () => void;
   onProblemOpen: (category: PartCategory) => void;
 }) {
-  const iso = SLOT_ISO_ART[slot.category];
+  const iso = slotIsoArtFor(slot.category, mounts);
   if (!iso || items.length === 0) {
     return null;
   }
@@ -943,7 +980,7 @@ function IsoPart({
       data-ai-dimmed={isAiDimmed ? 'true' : 'false'}
       data-selected={isSelected ? 'true' : 'false'}
       className="iso-part pointer-events-auto absolute cursor-pointer"
-      style={{ left: `${iso.x}%`, top: `${iso.y}%`, width: `${iso.w}%`, zIndex: iso.z, ['--iso-z' as string]: iso.z }}
+      style={{ left: `${iso.x}%`, top: `${iso.y}%`, width: `${iso.w}%`, height: `${iso.h}%`, zIndex: iso.z, ['--iso-z' as string]: iso.z }}
       onMouseEnter={() => onHoverChange(slot.category)}
       onMouseLeave={() => onHoverChange(null)}
       onClick={(event) => {
@@ -952,7 +989,17 @@ function IsoPart({
       }}
     >
       <div className="iso-part-shadow absolute inset-x-[14%] bottom-[4%] h-[14%] rounded-[50%] bg-slate-900/20 blur-[5px]" />
-      <img src={iso.src} alt="" className={`iso-part-img relative w-full iso-part-img--${iso.mount}`} />
+      <span
+        data-testid={`iso-part-transform-${slot.category}`}
+        className="iso-part-transform relative block h-full w-full"
+        style={{
+          ['--rotation-z' as string]: `${iso.rotationZ ?? 0}deg`,
+          ['--tilt-x' as string]: `${iso.tiltX ?? 0}deg`,
+          ['--tilt-y' as string]: `${iso.tiltY ?? 0}deg`
+        }}
+      >
+        <img src={iso.src} alt="" className={`iso-part-img relative h-full w-full object-fill iso-part-img--${iso.mount}`} />
+      </span>
       <span aria-hidden="true" className={`iso-part-impact iso-part-impact--${iso.mount}`} />
       {problemDetail ? (
         <button
@@ -976,6 +1023,78 @@ function IsoPart({
       ) : null}
     </div>
   );
+}
+
+function IsoMountZones({
+  selectedCategory,
+  hoveredCategory,
+  nextCategory,
+  aiFocusCategories,
+  mounts
+}: {
+  selectedCategory: PartCategory | null;
+  hoveredCategory: PartCategory | null;
+  nextCategory?: PartCategory | null;
+  aiFocusCategories: Set<PartCategory>;
+  mounts: SlotBoardMounts;
+}) {
+  const zones = SLOT_BOARD_MOUNT_CATEGORIES
+    .map((category) => {
+      const zone = slotMountZoneFor(category, mounts);
+      const visible = zone && (
+        selectedCategory === category ||
+        hoveredCategory === category ||
+        nextCategory === category ||
+        aiFocusCategories.has(category)
+      );
+      return visible ? { category, zone } : null;
+    })
+    .filter((entry): entry is { category: PartCategory; zone: NonNullable<ReturnType<typeof slotMountZoneFor>> } => Boolean(entry));
+
+  if (zones.length === 0) {
+    return null;
+  }
+
+  return (
+    <>
+      {zones.map(({ category, zone }) => (
+        <div key={category} aria-hidden="true" className="pointer-events-none absolute inset-0 z-[4] hidden lg:block">
+          <svg
+            data-testid={`iso-mount-zone-${category}`}
+            data-ai-focus={aiFocusCategories.has(category) ? 'true' : 'false'}
+            viewBox="0 0 100 100"
+            preserveAspectRatio="none"
+            className="h-full w-full"
+          >
+            {zone.slots?.length ? zone.slots.map((slot) => (
+              <polygon
+                key={slot.slotIndex}
+                data-testid={`iso-mount-zone-${category}-slot-${slot.slotIndex}-polygon`}
+                points={slot.points.map((point) => `${formatPointNumber(point.x)},${formatPointNumber(point.y)}`).join(' ')}
+                className="fill-sky-300/10 stroke-sky-300"
+                strokeWidth="0.45"
+                strokeDasharray="1.4 1.1"
+                vectorEffect="non-scaling-stroke"
+              />
+            )) : (
+              <polygon
+                data-testid={`iso-mount-zone-${category}-polygon`}
+                points={(zone.points ?? []).map((point) => `${formatPointNumber(point.x)},${formatPointNumber(point.y)}`).join(' ')}
+                className="fill-sky-300/10 stroke-sky-300"
+                strokeWidth="0.45"
+                strokeDasharray="1.4 1.1"
+                vectorEffect="non-scaling-stroke"
+              />
+            )}
+          </svg>
+        </div>
+      ))}
+    </>
+  );
+}
+
+function formatPointNumber(value: number) {
+  return Number.isInteger(value) ? String(value) : value.toFixed(2).replace(/0+$/, '').replace(/\.$/, '');
 }
 
 type SlotProblemStatus = 'WARN' | 'FAIL';
@@ -1030,14 +1149,16 @@ function isoProblemMarkerPlacement(category: PartCategory) {
 
 function SlotProblemPopover({
   detail,
+  mounts,
   onClose,
   onShowCandidates
 }: {
   detail: SlotProblemDetail;
+  mounts: SlotBoardMounts;
   onClose: () => void;
   onShowCandidates: () => void;
 }) {
-  const placement = slotProblemPopoverPlacement(detail.category);
+  const placement = slotProblemPopoverPlacement(detail.category, mounts);
   const vars: CSSProperties = {
     ['--problem-x' as string]: `${placement.left}%`,
     ['--problem-y' as string]: `${placement.top}%`,
@@ -1092,8 +1213,8 @@ function SlotProblemPopover({
   );
 }
 
-function slotProblemPopoverPlacement(category: PartCategory) {
-  const iso = SLOT_ISO_ART[category];
+function slotProblemPopoverPlacement(category: PartCategory, mounts?: SlotBoardMounts) {
+  const iso = slotIsoArtFor(category, mounts);
   if (!iso) {
     return { name: 'default', left: 4, top: 4, width: '300px' };
   }
@@ -1528,21 +1649,46 @@ function isFiniteConnectorPoint(point: ConnectorAnchorPoint | undefined): point 
   return Boolean(point) && Number.isFinite(point?.x) && Number.isFinite(point?.y);
 }
 
+function projectIsoPartPoint(point: Point, iso: SlotIsoArt): Point {
+  const sceneWidth = 1600;
+  const sceneHeight = 840;
+  const center = { x: iso.x + iso.w / 2, y: iso.y + iso.h / 2 };
+  const dx = (point.x - center.x) * sceneWidth;
+  const dy = (point.y - center.y) * sceneHeight;
+  const rotationZ = degreesToRadians(iso.rotationZ ?? 0);
+  const tiltX = degreesToRadians(iso.tiltX ?? 0);
+  const tiltY = degreesToRadians(iso.tiltY ?? 0);
+
+  // CSS rotateZ() rotateX() rotateY()의 오른쪽부터 적용되는 직교 투영과 같은 순서다.
+  const afterY = { x: dx * Math.cos(tiltY), y: dy, z: -dx * Math.sin(tiltY) };
+  const afterX = { x: afterY.x, y: afterY.y * Math.cos(tiltX) - afterY.z * Math.sin(tiltX) };
+  return {
+    x: Number(formatPointNumber(center.x + (afterX.x * Math.cos(rotationZ) - afterX.y * Math.sin(rotationZ)) / sceneWidth)),
+    y: Number(formatPointNumber(center.y + (afterX.x * Math.sin(rotationZ) + afterX.y * Math.cos(rotationZ)) / sceneHeight))
+  };
+}
+
+function degreesToRadians(value: number) {
+  return value * Math.PI / 180;
+}
+
 // 선택된 카드에서 대응하는 3D 부품 글리프까지 잇는 tether 한 줄. 부품↔부품 관계선이 아니라
 // "이 카드가 이 부품"임을 눈으로 잇는 선이라, 선택된 슬롯 하나만 그린다(3D 전용).
 function IsoCardConnector({
   selectedCategory,
   status,
-  anchors
+  anchors,
+  mounts
 }: {
   selectedCategory: PartCategory | null;
   status: SlotEdgeStatus;
   anchors?: ConnectorAnchors;
+  mounts: SlotBoardMounts;
 }) {
   if (!selectedCategory) {
     return null;
   }
-  const iso = SLOT_ISO_ART[selectedCategory];
+  const iso = slotIsoArtFor(selectedCategory, mounts);
   const cardLayout = SLOT_BOARD_ISO_CALLOUT_LAYOUTS[selectedCategory];
   if (!iso || !cardLayout) {
     return null;
@@ -1552,9 +1698,10 @@ function IsoCardConnector({
   const adminAnchor = anchors?.[selectedCategory];
   const adminAnchorValid = Boolean(adminAnchor) && isFiniteConnectorPoint(adminAnchor?.card) && isFiniteConnectorPoint(adminAnchor?.part);
   // 부품 앵커: 글리프 높이는 이미지 비율이라 알 수 없어, 가로 중심 + 폭의 0.35만큼 아래로 잡아 글리프 안쪽에 안착시킨다.
-  const partPoint: Point = adminAnchorValid
+  const basePartPoint: Point = adminAnchorValid
     ? { x: adminAnchor!.part.x, y: adminAnchor!.part.y }
     : { x: iso.x + iso.w / 2, y: iso.y + iso.w * 0.35 };
+  const partPoint = projectIsoPartPoint(basePartPoint, iso);
   const cardBox: Box = { x: cardLayout.x, y: cardLayout.y, w: cardLayout.w, h: cardLayout.h };
   const cardCenter = boxCenter(cardBox);
   const cardAnchor: Point = adminAnchorValid ? { x: adminAnchor!.card.x, y: adminAnchor!.card.y } : boxAnchorToward(cardBox, partPoint);
@@ -1570,7 +1717,7 @@ function IsoCardConnector({
       data-category={selectedCategory}
       data-anchor-source={adminAnchorValid ? 'admin' : 'auto'}
       aria-hidden="true"
-      className="pointer-events-none absolute inset-2 z-[12] hidden lg:block"
+      className="pointer-events-none absolute inset-0 z-[12] hidden lg:block"
     >
       <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="h-full w-full">
         <path

@@ -34,6 +34,7 @@ REQUIRED_PATHS = [
     "/api/builds/{id}/change-part",
     "/api/ai/build-chat",
     "/api/build-graphs/resolve",
+    "/api/build-graph-layouts/default",
     "/api/parts",
     "/api/parts/{id}",
     "/api/quote-drafts/current/apply-ai-build",
@@ -96,6 +97,18 @@ REQUIRED_SCHEMAS = [
     "QuoteDraftDto",
     "BuildGraphLayoutDto",
     "BuildGraphLayoutSaveRequest",
+    "BuildGraphLayoutAnchorDto",
+    "BuildGraphLayoutAnchorsDto",
+    "BuildGraphLayoutPercentPointDto",
+    "BuildGraphLayoutMountSaveDto",
+    "BuildGraphLayoutMountZoneSaveDto",
+    "BuildGraphLayoutMountSlotSaveDto",
+    "BuildGraphLayoutMountsSaveDto",
+    "BuildGraphLayoutMountDto",
+    "BuildGraphLayoutMountPartDto",
+    "BuildGraphLayoutMountZoneDto",
+    "BuildGraphLayoutMountSlotDto",
+    "BuildGraphLayoutMountsDto",
     "BuildGraphResolveRequest",
     "BuildGraphResolveResponse",
     "ToolCheckRequest",
@@ -116,6 +129,17 @@ REQUIRED_ERROR_CODES = {
     "DUPLICATE_RESOURCE",
     "FILE_VALIDATION_ERROR",
     "INTERNAL_ERROR",
+}
+
+BUILD_GRAPH_MOUNT_CATEGORIES = {
+    "CPU",
+    "MOTHERBOARD",
+    "RAM",
+    "GPU",
+    "STORAGE",
+    "PSU",
+    "CASE",
+    "COOLER",
 }
 
 
@@ -199,6 +223,107 @@ def main() -> None:
         raise SystemExit("ChangePartRequest must use category and partId")
     if {"itemId", "replacementPartId"} & set(change_part_properties):
         raise SystemExit("ChangePartRequest must not use legacy itemId/replacementPartId")
+
+    layout_save_properties = schemas["BuildGraphLayoutSaveRequest"].get("properties", {})
+    layout_dto_properties = schemas["BuildGraphLayoutDto"].get("properties", {})
+    if ref_name(layout_save_properties.get("anchors", {})) != "BuildGraphLayoutAnchorsDto":
+        raise SystemExit("BuildGraphLayoutSaveRequest.anchors must reference BuildGraphLayoutAnchorsDto")
+    if ref_name(layout_save_properties.get("mounts", {})) != "BuildGraphLayoutMountsSaveDto":
+        raise SystemExit("BuildGraphLayoutSaveRequest.mounts must reference BuildGraphLayoutMountsSaveDto")
+    for field, schema_name in [
+        ("anchors", "BuildGraphLayoutAnchorsDto"),
+        ("mounts", "BuildGraphLayoutMountsDto"),
+    ]:
+        if ref_name(layout_dto_properties.get(field, {})) != schema_name:
+            raise SystemExit(f"BuildGraphLayoutDto.{field} must reference {schema_name}")
+
+    required_save_fields = set(schemas["BuildGraphLayoutSaveRequest"].get("required", []))
+    if required_save_fields != {"positions"}:
+        raise SystemExit("BuildGraphLayoutSaveRequest must require positions only")
+
+    for map_schema_name in ["BuildGraphLayoutAnchorsDto", "BuildGraphLayoutMountsSaveDto", "BuildGraphLayoutMountsDto"]:
+        map_schema = schemas[map_schema_name]
+        map_categories = set(map_schema.get("properties", {}))
+        if map_categories != BUILD_GRAPH_MOUNT_CATEGORIES:
+            raise SystemExit(f"{map_schema_name} must expose exactly the eight physical part categories")
+        if map_schema.get("additionalProperties") is not False:
+            raise SystemExit(f"{map_schema_name} must reject PRICE and unknown categories")
+
+    percent_point_properties = schemas["BuildGraphLayoutPercentPointDto"].get("properties", {})
+    for field in ["x", "y"]:
+        if percent_point_properties.get(field, {}).get("minimum") != 0 or percent_point_properties.get(field, {}).get("maximum") != 100:
+            raise SystemExit(f"BuildGraphLayoutPercentPointDto.{field} must allow 0..100")
+
+    mount_part_schema = schemas["BuildGraphLayoutMountPartDto"]
+    mount_part_properties = mount_part_schema.get("properties", {})
+    required_mount_part_fields = {"x", "y", "w", "h", "rotationZ", "tiltX", "tiltY"}
+    if required_mount_part_fields - set(mount_part_properties):
+        raise SystemExit("BuildGraphLayoutMountPartDto must expose position, size, and 2.5D orientation fields")
+    if set(mount_part_schema.get("required", [])) != {"x", "y", "w"}:
+        raise SystemExit("BuildGraphLayoutMountPartDto must keep h and orientation fields optional")
+    for field in ["x", "y"]:
+        if mount_part_properties[field].get("minimum") != 0 or mount_part_properties[field].get("maximum") != 100:
+            raise SystemExit(f"BuildGraphLayoutMountPartDto.{field} must allow 0..100")
+    for field in ["w", "h"]:
+        if mount_part_properties[field].get("minimum") != 0 or mount_part_properties[field].get("exclusiveMinimum") is not True or mount_part_properties[field].get("maximum") != 100:
+            raise SystemExit(f"BuildGraphLayoutMountPartDto.{field} must allow values greater than 0 through 100")
+    if mount_part_properties["rotationZ"].get("minimum") != -180 or mount_part_properties["rotationZ"].get("maximum") != 180:
+        raise SystemExit("BuildGraphLayoutMountPartDto.rotationZ must allow -180..180")
+    for field in ["tiltX", "tiltY"]:
+        if mount_part_properties[field].get("minimum") != -30 or mount_part_properties[field].get("maximum") != 30:
+            raise SystemExit(f"BuildGraphLayoutMountPartDto.{field} must allow -30..30")
+
+    mount_zone_schema = schemas["BuildGraphLayoutMountZoneDto"]
+    if set(mount_zone_schema.get("required", [])) != {"x", "y", "w", "h"}:
+        raise SystemExit("BuildGraphLayoutMountZoneDto must require its bounding box")
+    mount_zone_properties = mount_zone_schema.get("properties", {})
+    for field in ["x", "y", "w", "h"]:
+        if mount_zone_properties.get(field, {}).get("minimum") != 0 or mount_zone_properties.get(field, {}).get("maximum") != 100:
+            raise SystemExit(f"BuildGraphLayoutMountZoneDto.{field} must allow 0..100")
+    for field in ["points", "slots"]:
+        if mount_zone_properties.get(field, {}).get("minItems") != 4 or mount_zone_properties.get(field, {}).get("maxItems") != 4:
+            raise SystemExit(f"BuildGraphLayoutMountZoneDto.{field} must contain exactly four entries")
+
+    mount_zone_save_schema = schemas["BuildGraphLayoutMountZoneSaveDto"]
+    expected_save_zone_shapes = [
+        {"required": ["x", "y", "w", "h"]},
+        {"required": ["points"]},
+        {"required": ["slots"]},
+    ]
+    if mount_zone_save_schema.get("anyOf") != expected_save_zone_shapes:
+        raise SystemExit("BuildGraphLayoutMountZoneSaveDto must accept a bounding box, points, or RAM slots")
+    mount_zone_save_properties = mount_zone_save_schema.get("properties", {})
+    for field in ["x", "y", "w", "h"]:
+        if mount_zone_save_properties.get(field, {}).get("minimum") != 0 or mount_zone_save_properties.get(field, {}).get("maximum") != 100:
+            raise SystemExit(f"BuildGraphLayoutMountZoneSaveDto.{field} must allow 0..100")
+    for field in ["points", "slots"]:
+        if mount_zone_save_properties.get(field, {}).get("minItems") != 4 or mount_zone_save_properties.get(field, {}).get("maxItems") != 4:
+            raise SystemExit(f"BuildGraphLayoutMountZoneSaveDto.{field} must contain exactly four entries")
+
+    mount_slot_properties = schemas["BuildGraphLayoutMountSlotDto"].get("properties", {})
+    slot_index = mount_slot_properties.get("slotIndex", {})
+    if slot_index.get("minimum") != 1 or slot_index.get("maximum") != 4:
+        raise SystemExit("BuildGraphLayoutMountSlotDto.slotIndex must allow 1..4")
+    slot_points = mount_slot_properties.get("points", {})
+    if slot_points.get("minItems") != 4 or slot_points.get("maxItems") != 4:
+        raise SystemExit("BuildGraphLayoutMountSlotDto.points must contain exactly four points")
+
+    mount_slot_save_schema = schemas["BuildGraphLayoutMountSlotSaveDto"]
+    if set(mount_slot_save_schema.get("required", [])) != {"slotIndex"}:
+        raise SystemExit("BuildGraphLayoutMountSlotSaveDto must require slotIndex")
+    expected_save_slot_shapes = [
+        {"required": ["x", "y", "w", "h"]},
+        {"required": ["points"]},
+    ]
+    if mount_slot_save_schema.get("anyOf") != expected_save_slot_shapes:
+        raise SystemExit("BuildGraphLayoutMountSlotSaveDto must accept a bounding box or points")
+    mount_slot_save_properties = mount_slot_save_schema.get("properties", {})
+    save_slot_index = mount_slot_save_properties.get("slotIndex", {})
+    if save_slot_index.get("minimum") != 1 or save_slot_index.get("maximum") != 4:
+        raise SystemExit("BuildGraphLayoutMountSlotSaveDto.slotIndex must allow 1..4")
+    save_slot_points = mount_slot_save_properties.get("points", {})
+    if save_slot_points.get("minItems") != 4 or save_slot_points.get("maxItems") != 4:
+        raise SystemExit("BuildGraphLayoutMountSlotSaveDto.points must contain exactly four points")
 
     error_code_enum = set(
         schemas["ErrorResponse"]

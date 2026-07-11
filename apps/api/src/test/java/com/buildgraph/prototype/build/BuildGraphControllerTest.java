@@ -147,6 +147,23 @@ class BuildGraphControllerTest {
                 "positions", Map.of("CPU", Map.of("x", 20, "y", 170)),
                 "anchors", Map.of(
                         "GPU", Map.of("card", Map.of("x", 24, "y", 84), "part", Map.of("x", 40, "y", 55))
+                ),
+                "mounts", Map.of(
+                        "GPU", Map.of(
+                                "part", Map.of("x", 31.5, "y", 49.25, "w", 24.75),
+                                "zone", Map.of(
+                                        "x", 28.0,
+                                        "y", 47.5,
+                                        "w", 28.0,
+                                        "h", 13.5,
+                                        "points", List.of(
+                                                Map.of("x", 28.0, "y", 47.5),
+                                                Map.of("x", 56.0, "y", 47.5),
+                                                Map.of("x", 56.0, "y", 61.0),
+                                                Map.of("x", 28.0, "y", 61.0)
+                                        )
+                                )
+                        )
                 )
         ));
 
@@ -155,7 +172,10 @@ class BuildGraphControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.layoutKey").value("DEFAULT"))
                 .andExpect(jsonPath("$.anchors.GPU.card.x").value(24))
-                .andExpect(jsonPath("$.anchors.GPU.part.y").value(55));
+                .andExpect(jsonPath("$.anchors.GPU.part.y").value(55))
+                .andExpect(jsonPath("$.mounts.GPU.part.x").value(31.5))
+                .andExpect(jsonPath("$.mounts.GPU.zone.w").value(28.0))
+                .andExpect(jsonPath("$.mounts.GPU.zone.points[3].y").value(61.0));
 
         verify(currentUserService).requireUser(USER_TOKEN);
         verify(buildGraphLayoutService).getDefaultLayout();

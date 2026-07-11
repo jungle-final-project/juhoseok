@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 
 const adminRoutes = [
   '/admin',
@@ -176,6 +176,28 @@ async function mockRecommendationModelSummary(page: Page) {
       })
     });
   });
+}
+
+async function openAdminMountEditor(page: Page) {
+  await page.addInitScript(() => {
+    localStorage.setItem('buildgraph.token', 'jwt-admin-token');
+  });
+  await page.route('**/api/auth/me', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ id: 'admin-001', email: 'admin@example.com', role: 'ADMIN' })
+    });
+  });
+  await page.route('**/api/admin/build-graph-layouts/default', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ layoutKey: 'DEFAULT', source: 'DEFAULT', positions: {}, anchors: {}, mounts: {} })
+    });
+  });
+  await page.goto('/admin/build-graph-layouts');
+  await expect(page.getByTestId('admin-mount-editor-board')).toBeVisible();
 }
 
 test('redirects to admin login without calling auth/me when token is missing', async ({ page }) => {
@@ -939,7 +961,36 @@ test('admin can drag self quote slot cards and save the fixed board layout', asy
     });
   });
 
-  let savedPayload: { positions?: Record<string, { x: number; y: number }> } | null = null;
+  let savedPayload: {
+    positions?: Record<string, { x: number; y: number }>;
+    anchors?: Record<string, { card: { x: number; y: number }; part: { x: number; y: number } }>;
+    mounts?: Record<string, {
+      part: {
+        x: number;
+        y: number;
+        w: number;
+        h?: number;
+        rotationZ?: number;
+        tiltX?: number;
+        tiltY?: number;
+      };
+      zone: {
+        x: number;
+        y: number;
+        w: number;
+        h: number;
+        points?: Array<{ x: number; y: number }>;
+        slots?: Array<{
+          slotIndex: number;
+          x?: number;
+          y?: number;
+          w?: number;
+          h?: number;
+          points?: Array<{ x: number; y: number }>;
+        }>;
+      };
+    }>;
+  } | null = null;
   let resetCalled = false;
   await page.route('**/api/admin/build-graph-layouts/default', async (route) => {
     const method = route.request().method();
@@ -960,6 +1011,73 @@ test('admin can drag self quote slot cards and save the fixed board layout', asy
             COOLER: { x: 9, y: 30 },
             STORAGE: { x: 74, y: 25 },
             PRICE: { x: 50, y: 50 }
+          },
+          anchors: {
+            GPU: { card: { x: 35, y: 91 }, part: { x: 41, y: 57 } }
+          },
+          mounts: {
+            CPU: {
+              part: { x: 31.2, y: 31.7, w: 15, h: 19, rotationZ: 0, tiltX: 0, tiltY: 0 },
+              zone: {
+                x: 31.2,
+                y: 31.7,
+                w: 15,
+                h: 19,
+                points: [
+                  { x: 31.2, y: 31.7 },
+                  { x: 46.2, y: 31.7 },
+                  { x: 46.2, y: 50.7 },
+                  { x: 31.2, y: 50.7 }
+                ]
+              }
+            },
+            RAM: {
+              part: { x: 52, y: 30, w: 15, h: 23.81, rotationZ: 0, tiltX: 0, tiltY: 0 },
+              zone: {
+                x: 52,
+                y: 29.5,
+                w: 11.5,
+                h: 19.5,
+                slots: [
+                  {
+                    slotIndex: 1,
+                    points: [
+                      { x: 52, y: 31 },
+                      { x: 54, y: 31.5 },
+                      { x: 54.5, y: 49 },
+                      { x: 52.5, y: 48.5 }
+                    ]
+                  },
+                  {
+                    slotIndex: 2,
+                    points: [
+                      { x: 55, y: 30.5 },
+                      { x: 57, y: 31 },
+                      { x: 57.5, y: 48.5 },
+                      { x: 55.5, y: 48 }
+                    ]
+                  },
+                  {
+                    slotIndex: 3,
+                    points: [
+                      { x: 58, y: 30 },
+                      { x: 60, y: 30.5 },
+                      { x: 60.5, y: 48 },
+                      { x: 58.5, y: 47.5 }
+                    ]
+                  },
+                  {
+                    slotIndex: 4,
+                    points: [
+                      { x: 61, y: 29.5 },
+                      { x: 63, y: 30 },
+                      { x: 63.5, y: 47.5 },
+                      { x: 61.5, y: 47 }
+                    ]
+                  }
+                ]
+              }
+            }
           }
         })
       });
@@ -973,7 +1091,9 @@ test('admin can drag self quote slot cards and save the fixed board layout', asy
         body: JSON.stringify({
           layoutKey: 'DEFAULT',
           source: 'SAVED',
-          positions: savedPayload?.positions ?? {}
+          positions: savedPayload?.positions ?? {},
+          anchors: savedPayload?.anchors ?? {},
+          mounts: savedPayload?.mounts ?? {}
         })
       });
       return;
@@ -1004,9 +1124,45 @@ test('admin can drag self quote slot cards and save the fixed board layout', asy
   await expect(page.getByTestId('admin-slot-layout-board')).toBeVisible();
   await expect(page.getByTestId('admin-slot-layout-card-GPU')).toContainText('GPU');
   await expect(page.getByText('x 41 · y 53')).toBeVisible();
+  await expect(page.getByRole('heading', { name: '3D 부품·장착 공간 편집' })).toBeVisible();
+  await expect(page.getByTestId('admin-mount-editor-board')).toBeVisible();
+  await expect(page.locator('[data-testid^="admin-mount-category-"]')).toHaveCount(8);
+  await expect(page.locator('[data-testid^="admin-mount-part-"]')).toHaveCount(8);
+  await expect(page.getByTestId('admin-mount-part-CPU')).toHaveAttribute('data-selected', 'true');
+  for (const direction of ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']) {
+    await expect(page.getByTestId(`admin-mount-resize-${direction}`)).toBeVisible();
+  }
+  await expect(page.getByTestId('admin-mount-rotate')).toBeVisible();
+
+  await page.getByTestId('admin-mount-input-x').fill('36');
+  await page.getByTestId('admin-mount-input-y').fill('32');
+  await page.getByTestId('admin-mount-input-w').fill('18');
+  await page.getByTestId('admin-mount-input-h').fill('22');
+  await page.getByTestId('admin-mount-input-rotationZ').fill('15');
+  await page.getByTestId('admin-mount-input-tiltX').fill('-10');
+  await page.getByTestId('admin-mount-input-tiltY').fill('8');
+
+  await page.getByTestId('admin-mount-part-CPU').press('ArrowRight');
+  await expect(page.getByTestId('admin-mount-input-x')).toHaveValue('37');
+  await page.getByTestId('admin-mount-part-CPU').press('Shift+ArrowDown');
+  await expect(page.getByTestId('admin-mount-input-y')).toHaveValue('37');
+  await page.getByTestId('admin-mount-resize-e').press('ArrowRight');
+  await expect(page.getByTestId('admin-mount-input-w')).toHaveValue('19');
+  await page.getByTestId('admin-mount-rotate').press('Shift+ArrowRight');
+  await expect(page.getByTestId('admin-mount-input-rotationZ')).toHaveValue('20');
+
+  await page.getByRole('button', { name: '장착 공간' }).click();
+  await expect(page.getByTestId('admin-mount-zone-CPU-polygon')).toBeVisible();
+  await page.getByTestId('admin-mount-zone-CPU-point-1').press('ArrowRight');
+  await page.getByTestId('admin-mount-category-RAM').click();
+  await expect(page.locator('[data-testid^="admin-mount-zone-RAM-slot-"][data-testid$="-polygon"]')).toHaveCount(4);
+
+  await page.getByTestId('admin-mount-category-CPU').click();
+  await page.getByRole('button', { name: '부품 이미지' }).click();
 
   const gpuSlot = page.getByTestId('admin-slot-layout-card-GPU');
   await expect(gpuSlot).toBeVisible();
+  await gpuSlot.scrollIntoViewIfNeeded();
   const before = await gpuSlot.boundingBox();
   expect(before).not.toBeNull();
   await page.mouse.move((before?.x ?? 0) + 40, (before?.y ?? 0) + 30);
@@ -1021,12 +1177,238 @@ test('admin can drag self quote slot cards and save the fixed board layout', asy
   await expect.poll(() => savedPayload?.positions?.GPU?.x ?? 999).toBeLessThanOrEqual(60);
   await expect.poll(() => savedPayload?.positions?.GPU?.y ?? 0).toBeGreaterThan(53);
   await expect.poll(() => savedPayload?.positions?.PRICE).toBeUndefined();
+  await expect.poll(() => Object.keys(savedPayload?.mounts ?? {})).toHaveLength(8);
+  await expect.poll(() => savedPayload?.mounts?.PRICE).toBeUndefined();
+  await expect.poll(() => savedPayload?.mounts?.CPU?.part?.x ?? 0).toBe(37);
+  await expect.poll(() => savedPayload?.mounts?.CPU?.part?.y ?? 0).toBe(37);
+  await expect.poll(() => savedPayload?.mounts?.CPU?.part?.w ?? 0).toBe(19);
+  await expect.poll(() => savedPayload?.mounts?.CPU?.part?.h ?? 0).toBe(22);
+  await expect.poll(() => savedPayload?.mounts?.CPU?.part?.rotationZ ?? 0).toBe(20);
+  await expect.poll(() => savedPayload?.mounts?.CPU?.part?.tiltX ?? 0).toBe(-10);
+  await expect.poll(() => savedPayload?.mounts?.CPU?.part?.tiltY ?? 0).toBe(8);
+  await expect.poll(() => savedPayload?.anchors?.CPU?.part?.x ?? 0).toBeGreaterThan(40);
+  await expect.poll(() => savedPayload?.mounts?.CPU?.zone?.points?.[1]?.x ?? 0).toBeGreaterThan(46.2);
+  await expect.poll(() => savedPayload?.mounts?.RAM?.zone?.slots).toHaveLength(4);
   await expect(page.getByText('저장 완료')).toBeVisible();
 
   await page.getByRole('button', { name: '기본값으로 초기화' }).click();
   await expect.poll(() => resetCalled).toBe(true);
   await expect(page.getByText('기본 배치로 초기화됨')).toBeVisible();
   await expect(page.getByText('x 41 · y 53')).toBeVisible();
+  await expect(page.getByTestId('admin-mount-input-x')).toHaveValue('31.2');
+  await expect(page.getByTestId('admin-mount-input-y')).toHaveValue('31.7');
+});
+
+test('captures every 3D mount pointer control and ends a drag released outside the board', async ({ page }) => {
+  await openAdminMountEditor(page);
+  const board = page.getByTestId('admin-mount-editor-board');
+  await board.evaluate((element) => {
+    let acquired = 0;
+    let released = 0;
+    element.addEventListener('gotpointercapture', () => {
+      acquired += 1;
+      (element as HTMLElement).dataset.captureAcquired = String(acquired);
+    });
+    element.addEventListener('lostpointercapture', () => {
+      released += 1;
+      (element as HTMLElement).dataset.captureReleased = String(released);
+    });
+  });
+
+  const readCount = async (name: 'captureAcquired' | 'captureReleased') => Number(await board.getAttribute(`data-${name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)}`) ?? 0);
+  const verifyCapture = async (control: Locator) => {
+    await control.scrollIntoViewIfNeeded();
+    const box = await control.boundingBox();
+    if (!box) throw new Error('포인터 조작 컨트롤 위치를 확인할 수 없습니다.');
+    const acquiredBefore = await readCount('captureAcquired');
+    const releasedBefore = await readCount('captureReleased');
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 0.25, y + 0.25);
+    await expect.poll(() => readCount('captureAcquired')).toBe(acquiredBefore + 1);
+    await page.mouse.up();
+    await expect.poll(() => readCount('captureReleased')).toBe(releasedBefore + 1);
+  };
+
+  await verifyCapture(page.getByTestId('admin-mount-part-CPU'));
+  for (const direction of ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']) {
+    await verifyCapture(page.getByTestId(`admin-mount-resize-${direction}`));
+  }
+  await verifyCapture(page.getByTestId('admin-mount-rotate'));
+
+  await page.getByRole('button', { name: '장착 공간', exact: true }).click();
+  await verifyCapture(page.getByTestId('admin-mount-zone-CPU'));
+  await verifyCapture(page.getByTestId('admin-mount-zone-CPU-point-0'));
+  await page.getByTestId('admin-mount-category-RAM').click();
+  await verifyCapture(page.getByRole('button', { name: 'RAM 1번 장착 슬롯 이동' }));
+  await verifyCapture(page.getByRole('button', { name: 'RAM 1번 슬롯 1번 꼭짓점 이동' }));
+
+  await page.getByRole('button', { name: '부품 이미지', exact: true }).click();
+  await page.getByTestId('admin-mount-category-CPU').click();
+  const cpuPart = page.getByTestId('admin-mount-part-CPU');
+  const partBox = await cpuPart.boundingBox();
+  const boardBox = await board.boundingBox();
+  if (!partBox || !boardBox) throw new Error('외부 드래그 검증 좌표를 확인할 수 없습니다.');
+  const releasedBefore = await readCount('captureReleased');
+  await page.mouse.move(partBox.x + partBox.width / 2, partBox.y + partBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(boardBox.x + boardBox.width + 80, boardBox.y + boardBox.height + 80, { steps: 4 });
+  await page.mouse.up();
+  await expect.poll(() => readCount('captureReleased')).toBe(releasedBefore + 1);
+  const xAfterRelease = await page.getByTestId('admin-mount-input-x').inputValue();
+  expect(Number(xAfterRelease)).toBeGreaterThan(70);
+  await page.mouse.move(boardBox.x + boardBox.width / 2, boardBox.y + boardBox.height / 2);
+  await expect(page.getByTestId('admin-mount-input-x')).toHaveValue(xAfterRelease);
+});
+
+test('removes 3D part controls from focus and keyboard input while editing mount zones', async ({ page }) => {
+  await openAdminMountEditor(page);
+  const cpuPart = page.getByTestId('admin-mount-part-CPU');
+  await cpuPart.focus();
+  await expect(cpuPart).toBeFocused();
+
+  const zoneMode = page.getByRole('button', { name: '장착 공간', exact: true });
+  await zoneMode.click();
+  await expect(zoneMode).toBeFocused();
+  for (const category of ['CPU', 'MOTHERBOARD', 'RAM', 'GPU', 'STORAGE', 'PSU', 'CASE', 'COOLER']) {
+    const part = page.getByTestId(`admin-mount-part-${category}`);
+    await expect(part).toBeDisabled();
+    await expect(part).toHaveAttribute('tabindex', '-1');
+  }
+
+  await page.keyboard.press('ArrowRight');
+  await page.getByRole('button', { name: '부품 이미지', exact: true }).click();
+  await expect(page.getByTestId('admin-mount-input-x')).toHaveValue('31.2');
+  await expect(cpuPart).toBeEnabled();
+  await expect(cpuPart).toHaveAttribute('tabindex', '0');
+});
+
+test('rotates a 3D part using the rectangular scene pixel aspect ratio', async ({ page }) => {
+  await openAdminMountEditor(page);
+  const board = page.getByTestId('admin-mount-editor-board');
+  const handle = page.getByTestId('admin-mount-rotate');
+  await handle.scrollIntoViewIfNeeded();
+  const boardBox = await board.boundingBox();
+  const handleBox = await handle.boundingBox();
+  if (!boardBox || !handleBox) throw new Error('회전 포인터 좌표를 확인할 수 없습니다.');
+
+  const centerXPercent = 31.2 + 15 / 2;
+  const centerYPercent = 31.7 + 19.05 / 2;
+  const handleYPercent = 31.7 - 4;
+  const radiusPx = ((centerYPercent - handleYPercent) / 100) * boardBox.height;
+  const diagonalPx = radiusPx / Math.sqrt(2);
+
+  await page.mouse.move(handleBox.x + handleBox.width / 2, handleBox.y + handleBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(
+    boardBox.x + (centerXPercent / 100) * boardBox.width + diagonalPx,
+    boardBox.y + (centerYPercent / 100) * boardBox.height - diagonalPx,
+    { steps: 5 }
+  );
+  await page.mouse.up();
+
+  await expect.poll(async () => Number(await page.getByTestId('admin-mount-input-rotationZ').inputValue())).toBeCloseTo(45, 0);
+});
+
+test('labels angle controls and provides 24px pointer targets for resize and polygon handles', async ({ page }) => {
+  await openAdminMountEditor(page);
+  for (const label of ['평면 회전', '앞뒤 기울기', '좌우 기울기']) {
+    await expect(page.getByRole('slider', { name: `${label} 슬라이더` })).toBeVisible();
+    await expect(page.getByRole('spinbutton', { name: `${label} 숫자 입력` })).toBeVisible();
+  }
+
+  for (const direction of ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']) {
+    const box = await page.getByTestId(`admin-mount-resize-${direction}`).boundingBox();
+    if (!box) throw new Error(`${direction} resize handle 크기를 확인할 수 없습니다.`);
+    expect(box.width).toBeGreaterThanOrEqual(24);
+    expect(box.height).toBeGreaterThanOrEqual(24);
+  }
+
+  await page.getByRole('button', { name: '장착 공간', exact: true }).click();
+  const cpuPoint = await page.getByTestId('admin-mount-zone-CPU-point-0').boundingBox();
+  if (!cpuPoint) throw new Error('CPU polygon handle 크기를 확인할 수 없습니다.');
+  expect(cpuPoint.width).toBeGreaterThanOrEqual(24);
+  expect(cpuPoint.height).toBeGreaterThanOrEqual(24);
+  await expect(page.getByTestId('admin-mount-zone-CPU-point-0')).toHaveCSS('touch-action', 'none');
+
+  await page.getByTestId('admin-mount-category-RAM').click();
+  const ramPointHandle = page.getByRole('button', { name: 'RAM 1번 슬롯 1번 꼭짓점 이동' });
+  const ramPoint = await ramPointHandle.boundingBox();
+  if (!ramPoint) throw new Error('RAM polygon handle 크기를 확인할 수 없습니다.');
+  expect(ramPoint.width).toBeGreaterThanOrEqual(24);
+  expect(ramPoint.height).toBeGreaterThanOrEqual(24);
+  await expect(ramPointHandle).toHaveCSS('touch-action', 'none');
+});
+
+test('preserves a RAM slot polygon when keyboard and pointer movement cross scene boundaries', async ({ page }) => {
+  await openAdminMountEditor(page);
+  await page.getByRole('button', { name: '장착 공간', exact: true }).click();
+  await page.getByTestId('admin-mount-category-RAM').click();
+
+  const slot = page.getByRole('button', { name: 'RAM 1번 장착 슬롯 이동' });
+  const polygon = page.getByTestId('admin-mount-zone-RAM-slot-1-polygon');
+  for (let index = 0; index < 12; index += 1) {
+    await slot.press('Shift+ArrowLeft');
+  }
+  await expect(polygon).toHaveAttribute('points', '0,31 2,31.4 2.4,48.7 0.4,48.2');
+
+  const board = page.getByTestId('admin-mount-editor-board');
+  const boardBox = await board.boundingBox();
+  const slotBox = await slot.boundingBox();
+  if (!boardBox || !slotBox) throw new Error('RAM slot 경계 드래그 좌표를 확인할 수 없습니다.');
+  await page.mouse.move(slotBox.x + slotBox.width / 2, slotBox.y + slotBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(boardBox.x + boardBox.width + 100, slotBox.y + slotBox.height / 2, { steps: 4 });
+  await page.mouse.up();
+
+  await expect(polygon).toHaveAttribute('points', '97.6,31 99.6,31.4 100,48.7 98,48.2');
+});
+
+test('keeps the admin 3D scene at the source aspect ratio on narrow screens', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 900 });
+  await openAdminMountEditor(page);
+
+  const board = page.getByTestId('admin-mount-editor-board');
+  await board.evaluate((element) => {
+    (element as HTMLElement).style.width = '360px';
+  });
+  const box = await board.boundingBox();
+  if (!box) throw new Error('3D 편집 scene 크기를 확인할 수 없습니다.');
+  expect(Math.abs(box.width / box.height - 1600 / 840)).toBeLessThan(0.03);
+});
+
+test('maps the mount editor and connector anchors onto the same stretched 40:21 scene plane', async ({ page }) => {
+  await openAdminMountEditor(page);
+
+  const editor = page.getByTestId('admin-mount-editor-board');
+  await editor.scrollIntoViewIfNeeded();
+  await expect(editor).toHaveCSS('background-size', '100% 100%');
+  const editorBox = await editor.boundingBox();
+  const cpuPartBox = await page.getByTestId('admin-mount-part-CPU').boundingBox();
+  if (!editorBox || !cpuPartBox) throw new Error('mount editor 좌표 평면을 확인할 수 없습니다.');
+  expect(Math.abs(editorBox.width / editorBox.height - 40 / 21)).toBeLessThan(0.02);
+  expect(Math.abs(cpuPartBox.x - (editorBox.x + editorBox.width * 0.312))).toBeLessThanOrEqual(2);
+  expect(Math.abs(cpuPartBox.y - (editorBox.y + editorBox.height * 0.317))).toBeLessThanOrEqual(2);
+  expect(Math.abs(cpuPartBox.width - editorBox.width * 0.15)).toBeLessThanOrEqual(2);
+  expect(Math.abs(cpuPartBox.height - editorBox.height * 0.1905)).toBeLessThanOrEqual(2);
+
+  await page.getByRole('button', { name: '장착 공간', exact: true }).click();
+  const zoneSvg = page.getByTestId('admin-mount-zone-CPU-polygon').locator('xpath=..');
+  const zoneBox = await zoneSvg.boundingBox();
+  if (!zoneBox) throw new Error('mount zone SVG 좌표 평면을 확인할 수 없습니다.');
+  expect(Math.abs(zoneBox.x - editorBox.x)).toBeLessThanOrEqual(2);
+  expect(Math.abs(zoneBox.y - editorBox.y)).toBeLessThanOrEqual(2);
+  expect(Math.abs(zoneBox.width - editorBox.width)).toBeLessThanOrEqual(2);
+  expect(Math.abs(zoneBox.height - editorBox.height)).toBeLessThanOrEqual(2);
+
+  const anchorBoard = page.getByTestId('admin-anchor-board');
+  await anchorBoard.scrollIntoViewIfNeeded();
+  await expect(anchorBoard).toHaveCSS('background-size', '100% 100%');
+  const anchorBox = await anchorBoard.boundingBox();
+  if (!anchorBox) throw new Error('connector anchor 좌표 평면을 확인할 수 없습니다.');
+  expect(Math.abs(anchorBox.width / anchorBox.height - 40 / 21)).toBeLessThan(0.02);
 });
 
 test('renders price job and load test admin menu pages for ADMIN role', async ({ page }) => {

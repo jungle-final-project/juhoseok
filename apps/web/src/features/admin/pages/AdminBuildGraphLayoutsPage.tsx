@@ -10,10 +10,14 @@ import {
   SLOT_CONFIGS,
   SLOT_ISO_ART,
   clampSlotBoardPosition,
+  defaultSlotBoardMounts,
   defaultSlotBoardPositions,
+  mergeSlotBoardMounts,
   mergeSlotBoardPositions,
   slotConfigFor,
   slotLayoutWithPosition,
+  type SlotBoardMount,
+  type SlotBoardMounts,
   type SlotBoardPosition,
   type SlotConfig
 } from '../../parts/components/slot-board/slotBoardConfig';
@@ -23,6 +27,7 @@ import {
   saveDefaultBuildGraphLayout,
   type BuildGraphAnchor
 } from '../adminApi';
+import { AllPartsMountEditor } from '../components/AllPartsMountEditor';
 import type { PartCategory } from '../../quote/aiSelection';
 
 type SaveState = 'idle' | 'dirty' | 'saved' | 'reset';
@@ -93,6 +98,7 @@ export function AdminBuildGraphLayoutsPage() {
   const anchorDragRef = useRef<AnchorDragState | null>(null);
   const [positions, setPositions] = useState<Record<PartCategory, SlotBoardPosition>>(() => defaultSlotBoardPositions());
   const [anchors, setAnchors] = useState<Record<PartCategory, AnchorPair>>(() => defaultAnchors());
+  const [mounts, setMounts] = useState<SlotBoardMounts>(() => defaultSlotBoardMounts());
   const [saveState, setSaveState] = useState<SaveState>('idle');
   const [draggingCategory, setDraggingCategory] = useState<PartCategory | null>(null);
   const [selectedAnchorCategory, setSelectedAnchorCategory] = useState<PartCategory>('CPU');
@@ -103,10 +109,11 @@ export function AdminBuildGraphLayoutsPage() {
     queryFn: getDefaultBuildGraphLayout
   });
   const saveMutation = useMutation({
-    mutationFn: () => saveDefaultBuildGraphLayout(positions, anchors),
+    mutationFn: () => saveDefaultBuildGraphLayout(positions, anchors, mounts as Record<string, SlotBoardMount>),
     onSuccess: (layout) => {
       setPositions(mergeSlotBoardPositions(layout.positions));
       setAnchors(mergeAnchors(layout.anchors));
+      setMounts(mergeSlotBoardMounts(layout.mounts));
       setSaveState('saved');
     }
   });
@@ -115,6 +122,7 @@ export function AdminBuildGraphLayoutsPage() {
     onSuccess: (layout) => {
       setPositions(mergeSlotBoardPositions(layout.positions));
       setAnchors(mergeAnchors(layout.anchors));
+      setMounts(mergeSlotBoardMounts(layout.mounts));
       setSaveState('reset');
     }
   });
@@ -123,6 +131,7 @@ export function AdminBuildGraphLayoutsPage() {
     if (layoutQuery.data) {
       setPositions(mergeSlotBoardPositions(layoutQuery.data.positions));
       setAnchors(mergeAnchors(layoutQuery.data.anchors));
+      setMounts(mergeSlotBoardMounts(layoutQuery.data.mounts));
       setSaveState('idle');
     }
   }, [layoutQuery.data]);
@@ -326,7 +335,7 @@ export function AdminBuildGraphLayoutsPage() {
               type="button"
               onClick={() => saveMutation.mutate()}
               disabled={saveMutation.isPending || resetMutation.isPending}
-              className="inline-flex items-center gap-2 rounded bg-brand-blue px-4 py-2 text-sm font-bold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-500"
+              className="inline-flex items-center gap-2 rounded bg-brand-blue px-4 py-2 text-sm font-bold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-brand-navy"
             >
               <Save size={15} />
               {saveMutation.isPending ? '저장 중' : '저장하기'}
@@ -373,6 +382,22 @@ export function AdminBuildGraphLayoutsPage() {
           </div>
         </section>
 
+        <AllPartsMountEditor
+          mounts={mounts}
+          anchors={anchors}
+          onMountChange={(category, mount) => {
+            setMounts((current) => ({ ...current, [category]: mount }));
+            setSaveState('dirty');
+          }}
+          onPartAnchorChange={(category, point) => {
+            setAnchors((current) => ({
+              ...current,
+              [category]: { ...current[category], part: point }
+            }));
+            setSaveState('dirty');
+          }}
+        />
+
         <section className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
           <div className="border-b border-slate-200 px-5 py-3">
             <h2 className="text-sm font-black text-brand-navy">3D 커넥터 앵커 배치</h2>
@@ -404,8 +429,8 @@ export function AdminBuildGraphLayoutsPage() {
             <div
               ref={anchorBoardRef}
               data-testid="admin-anchor-board"
-              className="relative aspect-[16/8.4] overflow-hidden rounded-lg border border-slate-200 bg-[#f6fbff] bg-contain bg-center bg-no-repeat"
-              style={{ backgroundImage: `url(${SLOT_BOARD_ISO_SCENE})` }}
+              className="relative aspect-[40/21] overflow-hidden rounded-lg border border-slate-200 bg-[#f6fbff] bg-center bg-no-repeat"
+              style={{ backgroundImage: `url(${SLOT_BOARD_ISO_SCENE})`, backgroundSize: '100% 100%' }}
             >
               <AnchorHandle
                 category={selectedAnchorCategory}
