@@ -862,11 +862,13 @@ test('renders the option-one editorial home without search, ads, or fullpage sna
   await expect(page.getByRole('button', { name: '검색' })).toHaveCount(0);
   await expect(main.getByRole('img', { name: /조립 PC 광고/ })).toHaveCount(0);
   await expect(page.getByTestId('home-fullpage-scroll')).toHaveCount(0);
-  await expect(main.getByRole('heading', { name: '견적부터 AS까지 책임집니다' })).toBeVisible();
-  await expect(main.getByTestId('home-part-art')).toBeVisible();
-  await expect(main.getByRole('img', { name: '히어로 CPU 부품' })).toBeVisible();
-  await expect(main.getByRole('img', { name: '히어로 GPU 부품' })).toBeVisible();
-  await expect(main.getByRole('img', { name: '히어로 메인보드 구성도' })).toBeVisible();
+  await expect(main.getByRole('heading', { name: '견적부터 조립 후 AS까지, 한 흐름으로' })).toBeVisible();
+  const processFlow = main.getByTestId('home-hero-process-flow');
+  await expect(processFlow).toBeVisible();
+  await expect(processFlow.getByText('AI 견적', { exact: true })).toBeVisible();
+  await expect(processFlow.getByText('호환성 검증', { exact: true })).toBeVisible();
+  await expect(processFlow.getByText('조립 후 AS', { exact: true })).toBeVisible();
+  await expect(main.getByTestId('home-part-art')).toHaveCount(0);
   await expect(main.getByRole('button', { name: 'AI로 견적 만들기' })).toBeVisible();
   await expect(main.getByRole('link', { name: '직접 구성하기' })).toHaveAttribute('href', '/self-quote');
   for (const category of ['CPU', 'GPU', '메인보드', '메모리', '저장장치', '파워', '케이스', '쿨러']) {
@@ -2098,7 +2100,7 @@ test('keeps the unified home usable on mobile width', async ({ page }) => {
   await openHomeAsUser(page);
   const main = page.getByRole('main');
 
-  await expect(main.getByRole('heading', { name: '견적부터 AS까지 책임집니다' })).toBeVisible();
+  await expect(main.getByRole('heading', { name: '견적부터 조립 후 AS까지, 한 흐름으로' })).toBeVisible();
   await expect(page.getByTestId('home-quick-start-panel')).toBeVisible();
   const quickStartBounds = await page.getByTestId('home-quick-start-panel').boundingBox();
   expect(quickStartBounds?.y).toBeLessThan(844);
@@ -2193,11 +2195,11 @@ test('summarizes a partial draft and its highest-priority warning', async ({ pag
   await expect(summary).toContainText('1,570,000원');
   await expect(summary).toContainText('주의 확인');
   await expect(summary).toContainText('파워 여유 확인');
-    await expect(summary.getByTestId('home-quote-slot-cpu').getByText('CPU', { exact: true })).toBeVisible();
-    await expect(summary.getByTestId('home-quote-slot-motherboard').getByText('메인보드', { exact: true })).toBeVisible();
-    await expect(summary.getByTestId('home-quote-slot-ram').getByText('메모리', { exact: true })).toBeVisible();
-    await expect(summary.getByTestId('home-quote-slot-gpu').getByText('GPU', { exact: true })).toBeVisible();
-    await expect(summary.getByTestId('home-quote-slot-motherboard')).toContainText('미선택');
+  await expect(summary.getByTestId('home-quote-slot-cpu').getByText('CPU', { exact: true })).toBeVisible();
+  await expect(summary.getByTestId('home-quote-slot-motherboard').getByText('메인보드', { exact: true })).toBeVisible();
+  await expect(summary.getByTestId('home-quote-slot-ram').getByText('메모리', { exact: true })).toBeVisible();
+  await expect(summary.getByTestId('home-quote-slot-gpu').getByText('GPU', { exact: true })).toBeVisible();
+  await expect(summary.getByTestId('home-quote-slot-motherboard')).toContainText('미선택');
   await expect(summary.getByTestId('home-quote-slot-case')).toContainText('미선택');
 });
 
