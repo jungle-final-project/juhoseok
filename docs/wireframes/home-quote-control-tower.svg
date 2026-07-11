@@ -1,0 +1,111 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="420" height="620" viewBox="0 0 420 620" role="img" aria-labelledby="title desc">
+  <title id="title">BuildGraph 홈 견적 컨트롤 타워 시안</title>
+  <desc id="desc">홈 화면의 기존 채팅 패널을 현재 견적 진행률, 다음 행동, 부품 구성, 검증 상태로 대체한 420 x 620 픽셀 와이어프레임</desc>
+  <defs>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="4" stdDeviation="4" flood-color="#0f172a" flood-opacity="0.08"/>
+    </filter>
+    <style>
+      text { font-family: Pretendard, "Noto Sans KR", Arial, sans-serif; }
+      .ink { fill: #111827; }
+      .muted { fill: #526173; }
+      .blue { fill: #2563eb; }
+      .label { font-size: 11px; font-weight: 700; }
+      .body { font-size: 12px; font-weight: 600; }
+      .title { font-size: 18px; font-weight: 800; letter-spacing: -0.2px; }
+    </style>
+  </defs>
+
+  <rect width="420" height="620" rx="12" fill="#ffffff"/>
+  <rect x="0.5" y="0.5" width="419" height="619" rx="11.5" fill="none" stroke="#dbe4ee"/>
+
+  <!-- Header -->
+  <rect x="1" y="1" width="418" height="74" rx="11" fill="#f3f7ff"/>
+  <path d="M1 63h418v12H1z" fill="#f3f7ff"/>
+  <rect x="20" y="20" width="34" height="34" rx="9" fill="#2563eb"/>
+  <path d="M30 30h14M30 35h9M30 40h12" stroke="#fff" stroke-width="2" stroke-linecap="round"/>
+  <text x="66" y="31" class="label blue">MY BUILD</text>
+  <text x="66" y="50" class="title ink">견적 컨트롤 타워</text>
+  <rect x="334" y="23" width="66" height="28" rx="14" fill="#ffffff" stroke="#cbd8ea"/>
+  <circle cx="349" cy="37" r="4" fill="#16a34a"/>
+  <text x="359" y="41" class="label ink">저장됨</text>
+
+  <!-- Progress overview -->
+  <text x="20" y="103" class="label muted">현재 견적</text>
+  <text x="20" y="131" font-size="24" font-weight="800" class="ink">6 / 8</text>
+  <text x="83" y="130" class="body muted">부품 선택</text>
+  <text x="400" y="130" text-anchor="end" font-size="18" font-weight="800" class="ink">1,594,290원</text>
+  <rect x="20" y="145" width="380" height="8" rx="4" fill="#e8eef6"/>
+  <rect x="20" y="145" width="285" height="8" rx="4" fill="#2563eb"/>
+  <text x="20" y="174" class="body muted">그래픽카드와 쿨러를 선택하면 검증을 완료할 수 있어요.</text>
+
+  <!-- Next action -->
+  <rect x="20" y="194" width="380" height="102" rx="12" fill="#111827"/>
+  <circle cx="46" cy="220" r="12" fill="#2563eb"/>
+  <path d="M42 220h8m-4-4 4 4-4 4" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="66" y="217" class="label" fill="#93c5fd">다음 추천 행동</text>
+  <text x="66" y="239" font-size="15" font-weight="800" fill="#ffffff">예산 안에서 GPU 선택하기</text>
+  <text x="66" y="260" font-size="11" font-weight="600" fill="#cbd5e1">남은 예산 405,710원 · QHD 게임 기준</text>
+  <rect x="66" y="269" width="113" height="18" rx="9" fill="#243047"/>
+  <text x="122.5" y="282" text-anchor="middle" font-size="10" font-weight="700" fill="#e2e8f0">추천 후보 3개 준비됨</text>
+  <rect x="291" y="251" width="89" height="28" rx="7" fill="#ffffff"/>
+  <text x="335.5" y="269" text-anchor="middle" class="label ink">후보 보기 →</text>
+
+  <!-- Parts status -->
+  <text x="20" y="329" class="title ink">구성 현황</text>
+  <text x="400" y="328" text-anchor="end" class="label blue">전체 부품 보기</text>
+
+  <g transform="translate(20 345)">
+    <g>
+      <rect width="86" height="58" rx="9" fill="#eff6ff" stroke="#bfdbfe"/>
+      <circle cx="16" cy="17" r="5" fill="#2563eb"/>
+      <path d="m13.5 17 1.8 1.8 3.5-4" fill="none" stroke="#fff" stroke-width="1.2"/>
+      <text x="27" y="21" class="label ink">CPU</text>
+      <text x="12" y="43" font-size="10" font-weight="700" class="muted">Ryzen 7 선택</text>
+    </g>
+    <g transform="translate(98)">
+      <rect width="86" height="58" rx="9" fill="#fff" stroke="#dbe4ee"/>
+      <circle cx="16" cy="17" r="5" fill="#16a34a"/>
+      <path d="m13.5 17 1.8 1.8 3.5-4" fill="none" stroke="#fff" stroke-width="1.2"/>
+      <text x="27" y="21" class="label ink">RAM</text>
+      <text x="12" y="43" font-size="10" font-weight="700" class="muted">32GB 선택</text>
+    </g>
+    <g transform="translate(196)">
+      <rect width="86" height="58" rx="9" fill="#fff" stroke="#dbe4ee"/>
+      <circle cx="16" cy="17" r="5" fill="#16a34a"/>
+      <path d="m13.5 17 1.8 1.8 3.5-4" fill="none" stroke="#fff" stroke-width="1.2"/>
+      <text x="27" y="21" class="label ink">SSD</text>
+      <text x="12" y="43" font-size="10" font-weight="700" class="muted">1TB 선택</text>
+    </g>
+    <g transform="translate(294)">
+      <rect width="86" height="58" rx="9" fill="#f8fafc" stroke="#cbd5e1" stroke-dasharray="3 3"/>
+      <circle cx="16" cy="17" r="6" fill="#dbeafe"/>
+      <path d="M16 14v6m-3-3h6" stroke="#2563eb" stroke-width="1.4" stroke-linecap="round"/>
+      <text x="27" y="21" class="label ink">GPU</text>
+      <text x="12" y="43" font-size="10" font-weight="700" class="blue">선택 필요</text>
+    </g>
+  </g>
+
+  <!-- Validation -->
+  <rect x="20" y="423" width="380" height="94" rx="12" fill="#f8fafc"/>
+  <text x="36" y="449" class="title ink">검증 요약</text>
+  <rect x="312" y="435" width="68" height="24" rx="12" fill="#ecfdf3"/>
+  <circle cx="326" cy="447" r="4" fill="#16a34a"/>
+  <text x="336" y="451" class="label" fill="#166534">안정적</text>
+  <line x1="36" y1="467" x2="384" y2="467" stroke="#e2e8f0"/>
+  <circle cx="40" cy="487" r="5" fill="#16a34a"/>
+  <text x="54" y="491" class="body ink">규격·소켓 호환</text>
+  <circle cx="171" cy="487" r="5" fill="#f59e0b"/>
+  <text x="185" y="491" class="body ink">전력 여유 재확인</text>
+  <text x="382" y="491" text-anchor="end" class="label blue">근거 5개 ›</text>
+
+  <!-- Secondary actions -->
+  <text x="20" y="550" class="label muted">빠른 시작</text>
+  <g filter="url(#shadow)">
+    <rect x="20" y="562" width="184" height="40" rx="8" fill="#2563eb"/>
+    <text x="112" y="587" text-anchor="middle" font-size="12" font-weight="800" fill="#fff">빈 부품 추천받기</text>
+    <rect x="216" y="562" width="184" height="40" rx="8" fill="#fff"/>
+  </g>
+  <rect x="216.5" y="562.5" width="183" height="39" rx="7.5" fill="none" stroke="#cbd5e1"/>
+  <text x="308" y="587" text-anchor="middle" font-size="12" font-weight="800" class="ink">직접 구성 계속하기</text>
+</svg>

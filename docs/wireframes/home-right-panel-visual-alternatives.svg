@@ -1,0 +1,157 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1360" height="700" viewBox="0 0 1360 700" role="img" aria-labelledby="title desc">
+  <title id="title">BuildGraph 홈 우측 패널 시각 중심 대안 3종</title>
+  <desc id="desc">텍스트를 줄이고 부품 구성, 추천 PC, 사용 목적 선택을 중심으로 만든 세 가지 420 x 620 픽셀 UI 대안</desc>
+  <defs>
+    <filter id="lift" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="4" stdDeviation="4" flood-color="#0f172a" flood-opacity=".1"/>
+    </filter>
+    <linearGradient id="caseFill" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#eff6ff"/>
+      <stop offset="1" stop-color="#dbeafe"/>
+    </linearGradient>
+    <style>
+      text { font-family: Pretendard, "Noto Sans KR", Arial, sans-serif; }
+      .ink { fill:#111827 } .muted { fill:#64748b } .blue { fill:#2563eb }
+      .h { font-size:18px; font-weight:800; letter-spacing:-.2px }
+      .t { font-size:12px; font-weight:700 } .s { font-size:10px; font-weight:700 }
+    </style>
+  </defs>
+
+  <rect width="1360" height="700" fill="#f6f7f9"/>
+  <text x="20" y="27" class="s muted">A · BUILD MAP</text>
+  <text x="470" y="27" class="s muted">B · PICK OF THE DAY</text>
+  <text x="920" y="27" class="s muted">C · QUICK START</text>
+
+  <!-- A: visual build map -->
+  <g transform="translate(20 42)">
+    <rect width="420" height="620" rx="14" fill="#fff" stroke="#dbe4ee"/>
+    <text x="22" y="35" class="h ink">내 PC 조립 현황</text>
+    <text x="398" y="34" text-anchor="end" class="t blue">6 / 8</text>
+
+    <g transform="translate(74 79)">
+      <rect x="48" width="176" height="264" rx="14" fill="#111827"/>
+      <rect x="62" y="14" width="148" height="220" rx="8" fill="url(#caseFill)"/>
+      <circle cx="180" cy="46" r="18" fill="#fff" stroke="#93c5fd" stroke-width="5"/>
+      <circle cx="180" cy="46" r="5" fill="#2563eb"/>
+      <rect x="78" y="41" width="62" height="52" rx="6" fill="#fff" stroke="#93c5fd"/>
+      <rect x="86" y="50" width="46" height="28" rx="3" fill="#2563eb" opacity=".14"/>
+      <path d="M109 52v24M88 64h42" stroke="#2563eb" stroke-width="2"/>
+      <rect x="78" y="112" width="105" height="26" rx="5" fill="#111827"/>
+      <rect x="88" y="120" width="54" height="10" rx="3" fill="#60a5fa"/>
+      <rect x="78" y="151" width="14" height="58" rx="4" fill="#2563eb"/>
+      <rect x="99" y="151" width="14" height="58" rx="4" fill="#60a5fa"/>
+      <rect x="125" y="166" width="65" height="42" rx="5" fill="#fff" stroke="#94a3b8"/>
+      <circle cx="180" cy="254" r="3" fill="#16a34a"/>
+      <path d="M48 62H0M48 126H0M224 82h48M224 172h48" stroke="#cbd5e1"/>
+      <g class="s">
+        <rect x="-36" y="48" width="48" height="28" rx="14" fill="#eff6ff"/><text x="-12" y="66" text-anchor="middle" class="blue">CPU ✓</text>
+        <rect x="-36" y="112" width="48" height="28" rx="14" fill="#eff6ff"/><text x="-12" y="130" text-anchor="middle" class="blue">GPU ✓</text>
+        <rect x="260" y="68" width="48" height="28" rx="14" fill="#ecfdf3"/><text x="284" y="86" text-anchor="middle" fill="#15803d">RAM ✓</text>
+        <rect x="260" y="158" width="48" height="28" rx="14" fill="#fff7ed"/><text x="284" y="176" text-anchor="middle" fill="#c2410c">쿨러 +</text>
+      </g>
+    </g>
+
+    <rect x="20" y="371" width="380" height="62" rx="10" fill="#f8fafc"/>
+    <circle cx="48" cy="402" r="12" fill="#ecfdf3"/><path d="m42 402 4 4 8-9" fill="none" stroke="#16a34a" stroke-width="2"/>
+    <text x="70" y="399" class="t ink">호환성 양호</text>
+    <text x="70" y="416" class="s muted">전력 여유 18%</text>
+    <text x="378" y="407" text-anchor="end" class="t blue">검증 ›</text>
+
+    <text x="20" y="468" class="t ink">남은 부품</text>
+    <g transform="translate(20 484)">
+      <rect width="184" height="66" rx="10" fill="#eff6ff" stroke="#bfdbfe"/>
+      <circle cx="30" cy="33" r="15" fill="#2563eb"/><path d="M23 33h14M30 26v14" stroke="#fff" stroke-width="2"/>
+      <text x="55" y="29" class="t ink">쿨러</text><text x="55" y="46" class="s blue">추천 4개</text>
+      <rect x="196" width="184" height="66" rx="10" fill="#f8fafc" stroke="#cbd5e1" stroke-dasharray="4 3"/>
+      <circle cx="226" cy="33" r="15" fill="#dbeafe"/><path d="M219 33h14M226 26v14" stroke="#2563eb" stroke-width="2"/>
+      <text x="251" y="29" class="t ink">케이스</text><text x="251" y="46" class="s blue">선택하기</text>
+    </g>
+    <rect x="20" y="570" width="380" height="34" rx="8" fill="#2563eb"/>
+    <text x="210" y="592" text-anchor="middle" class="t" fill="#fff">조립 계속하기</text>
+  </g>
+
+  <!-- B: featured recommendation -->
+  <g transform="translate(470 42)">
+    <rect width="420" height="620" rx="14" fill="#fff" stroke="#dbe4ee"/>
+    <rect x="1" y="1" width="418" height="372" rx="13" fill="#eef5ff"/>
+    <text x="22" y="35" class="h ink">오늘의 추천 PC</text>
+    <rect x="326" y="17" width="72" height="26" rx="13" fill="#fff"/>
+    <text x="362" y="34" text-anchor="middle" class="s blue">QHD 게임</text>
+
+    <g transform="translate(92 75)" filter="url(#lift)">
+      <rect x="38" width="160" height="236" rx="12" fill="#0f172a"/>
+      <rect x="50" y="12" width="136" height="194" rx="7" fill="#1e293b" stroke="#334155"/>
+      <circle cx="145" cy="55" r="28" fill="none" stroke="#2563eb" stroke-width="7"/>
+      <circle cx="145" cy="55" r="12" fill="#60a5fa" opacity=".55"/>
+      <circle cx="145" cy="127" r="28" fill="none" stroke="#60a5fa" stroke-width="7"/>
+      <circle cx="145" cy="127" r="12" fill="#2563eb" opacity=".5"/>
+      <path d="M62 27h36v124H62z" fill="#111827" stroke="#475569"/>
+      <path d="M72 37h16M72 47h16M72 57h16" stroke="#60a5fa" stroke-width="3"/>
+      <rect x="82" y="218" width="72" height="8" rx="4" fill="#334155"/>
+    </g>
+    <circle cx="188" cy="348" r="3" fill="#2563eb"/><circle cx="202" cy="348" r="3" fill="#cbd5e1"/><circle cx="216" cy="348" r="3" fill="#cbd5e1"/><circle cx="230" cy="348" r="3" fill="#cbd5e1"/>
+
+    <g transform="translate(20 397)">
+      <text y="20" font-size="20" font-weight="800" class="ink">균형형 QHD 빌드</text>
+      <text x="380" y="20" text-anchor="end" font-size="18" font-weight="800" class="ink">189만원</text>
+      <g transform="translate(0 42)">
+        <rect width="82" height="34" rx="17" fill="#f1f5f9"/><text x="41" y="22" text-anchor="middle" class="s ink">RTX 5070</text>
+        <rect x="90" width="82" height="34" rx="17" fill="#f1f5f9"/><text x="131" y="22" text-anchor="middle" class="s ink">Ryzen 7</text>
+        <rect x="180" width="70" height="34" rx="17" fill="#f1f5f9"/><text x="215" y="22" text-anchor="middle" class="s ink">32GB</text>
+      </g>
+      <line y1="96" x2="380" y2="96" stroke="#e2e8f0"/>
+      <circle cx="8" cy="122" r="5" fill="#16a34a"/><text x="22" y="126" class="t ink">8개 부품 검증 완료</text>
+      <text x="380" y="126" text-anchor="end" class="t blue">근거 보기 ›</text>
+      <rect y="158" width="264" height="48" rx="8" fill="#2563eb"/>
+      <text x="132" y="188" text-anchor="middle" class="t" fill="#fff">이 구성으로 시작</text>
+      <rect x="276" y="158" width="104" height="48" rx="8" fill="#fff" stroke="#cbd5e1"/>
+      <text x="328" y="188" text-anchor="middle" class="t ink">비교</text>
+    </g>
+  </g>
+
+  <!-- C: intent tiles -->
+  <g transform="translate(920 42)">
+    <rect width="420" height="620" rx="14" fill="#fff" stroke="#dbe4ee"/>
+    <text x="22" y="38" class="h ink">어떤 PC가 필요하세요?</text>
+    <text x="398" y="37" text-anchor="end" class="t blue">직접 구성</text>
+
+    <g transform="translate(20 64)">
+      <rect width="380" height="166" rx="12" fill="#111827"/>
+      <circle cx="308" cy="72" r="46" fill="#2563eb" opacity=".32"/>
+      <circle cx="336" cy="96" r="25" fill="#60a5fa" opacity=".3"/>
+      <path d="M283 60h68v49h-68z" fill="none" stroke="#fff" stroke-width="3"/>
+      <path d="m296 87 13-15 11 12 8-8 12 14" fill="none" stroke="#60a5fa" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="22" y="35" class="s" fill="#93c5fd">가장 많이 선택</text>
+      <text x="22" y="65" font-size="24" font-weight="800" fill="#fff">게임용</text>
+      <g transform="translate(22 88)"><rect width="72" height="26" rx="13" fill="#243047"/><text x="36" y="17" text-anchor="middle" class="s" fill="#e2e8f0">FHD</text><rect x="80" width="72" height="26" rx="13" fill="#2563eb"/><text x="116" y="17" text-anchor="middle" class="s" fill="#fff">QHD</text><rect x="160" width="72" height="26" rx="13" fill="#243047"/><text x="196" y="17" text-anchor="middle" class="s" fill="#e2e8f0">4K</text></g>
+      <text x="22" y="146" class="t" fill="#fff">선택하기 →</text>
+    </g>
+
+    <g transform="translate(20 242)">
+      <rect width="184" height="132" rx="12" fill="#eff6ff"/>
+      <rect x="20" y="22" width="36" height="36" rx="9" fill="#2563eb"/>
+      <path d="M29 31h18v18H29zM32 27v4M44 27v4M32 49v4M44 49v4" fill="none" stroke="#fff" stroke-width="2"/>
+      <text x="20" y="88" class="h ink">작업용</text><text x="20" y="108" class="s muted">편집 · 렌더링 · AI</text>
+      <rect x="196" width="184" height="132" rx="12" fill="#f8fafc"/>
+      <rect x="216" y="22" width="36" height="36" rx="9" fill="#0f172a"/>
+      <path d="M225 46h18M228 31h12v15h-12z" fill="none" stroke="#fff" stroke-width="2"/>
+      <text x="216" y="88" class="h ink">사무용</text><text x="216" y="108" class="s muted">문서 · 웹 · 화상회의</text>
+    </g>
+
+    <g transform="translate(20 386)">
+      <rect width="380" height="94" rx="12" fill="#f8fafc"/>
+      <text x="18" y="29" class="t ink">예산</text>
+      <text x="362" y="29" text-anchor="end" class="t blue">200만원</text>
+      <line x1="18" y1="60" x2="362" y2="60" stroke="#cbd5e1" stroke-width="6" stroke-linecap="round"/>
+      <line x1="18" y1="60" x2="245" y2="60" stroke="#2563eb" stroke-width="6" stroke-linecap="round"/>
+      <circle cx="245" cy="60" r="11" fill="#fff" stroke="#2563eb" stroke-width="4"/>
+      <text x="18" y="83" class="s muted">80만원</text><text x="362" y="83" text-anchor="end" class="s muted">400만원+</text>
+    </g>
+
+    <g transform="translate(20 498)">
+      <rect width="380" height="48" rx="8" fill="#2563eb"/>
+      <text x="190" y="30" text-anchor="middle" class="t" fill="#fff">추천 구성 보기</text>
+      <g transform="translate(104 68)"><circle r="4" fill="#2563eb"/><text x="12" y="4" class="s muted">약 30초</text><circle cx="88" r="4" fill="#16a34a"/><text x="100" y="4" class="s muted">자동 검증</text></g>
+    </g>
+  </g>
+</svg>

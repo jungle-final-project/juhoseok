@@ -297,6 +297,10 @@ docker compose down -v
 docker compose up --build
 ```
 
+#### 운영용 compose 설정과 운영용 env 파일을 사용해서 이미지를 다시 빌드하고 컨테이너를 백그라운드로 띄우는 명령어
+```
+docker compose -f compose.prod.yaml --env-file .env.prod up -d --build
+```
 검증 흐름:
 
 1. `POST /api/agent/sessions`로 Agent 세션을 생성합니다.
