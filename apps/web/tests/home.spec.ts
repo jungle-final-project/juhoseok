@@ -1102,7 +1102,7 @@ test('chatbot only shows the current user scoped assistant session', async ({ pa
 
   await openDesktopAiAssistant(page);
 
-  await expect(page.getByTestId('ai-chat-messages')).toContainText('예산 견적은');
+  await expect(page.getByRole('button', { name: '200만원 게이밍 PC' })).toBeVisible();
   await expect(page.getByTestId('ai-chat-messages')).not.toContainText('kmb5037@naver.com 계정의 이전 구매 상담');
   await expect(page.getByTestId('ai-chat-messages')).not.toContainText('legacy global key에 남아 있던 이전 상담');
 });
@@ -2104,7 +2104,7 @@ test('keeps the unified home usable on mobile width', async ({ page }) => {
   expect(hasBodyOverflow).toBe(false);
 });
 
-test('fetches the quote draft once for the always-visible home summary', async ({ page }) => {
+test('fetches the quote draft once and hides the empty home summary', async ({ page }) => {
   let draftGetCount = 0;
   await page.route('**/api/quote-drafts/current', async (route) => {
     if (route.request().method() === 'GET') {
@@ -2126,9 +2126,7 @@ test('fetches the quote draft once for the always-visible home summary', async (
 
   await openHomeAsUser(page);
 
-  await expect(page.getByTestId('home-quote-summary')).toBeVisible();
-  await expect(page.getByTestId('home-quote-summary')).toContainText('0 / 8');
-  await expect(page.getByTestId('home-quote-summary')).toContainText('아직 담긴 부품이 없습니다');
+  await expect(page.getByTestId('home-quote-summary')).toHaveCount(0);
   await expect.poll(() => draftGetCount).toBeGreaterThan(0);
   expect(draftGetCount).toBe(1);
 });

@@ -707,6 +707,7 @@ export function AiBuildAssistant({ surface = 'home', variant = 'floating' }: AiB
     );
   }
 
+  const hasStartedConversation = session.messages.some((message) => message.id !== 'ai-intro');
   const isCenteredAssistant = !isEmbedded && open && placement === 'center';
   if (isCenteredAssistant) {
     const centeredMessages = session.messages.filter((message) => message.id !== 'ai-intro');
@@ -914,7 +915,7 @@ export function AiBuildAssistant({ surface = 'home', variant = 'floating' }: AiB
       </div>
 
       <div className={bodyClassName}>
-        {isHome ? (
+        {isHome && (quoteDraftQuery.isLoading || quoteDraftQuery.isError || Boolean(quoteDraftQuery.data?.items.length)) ? (
           <div className="border-b border-slate-100 bg-white px-4 py-3">
             <HomeQuoteSummary
               draft={quoteDraftQuery.data}
@@ -926,21 +927,23 @@ export function AiBuildAssistant({ surface = 'home', variant = 'floating' }: AiB
             />
           </div>
         ) : null}
-        <div className="border-b border-slate-100 bg-[#f8fbff] px-4 py-3">
-          <div className="mb-2 text-[11px] font-black text-slate-400">이렇게 물어보세요</div>
-          <div className="flex flex-wrap gap-2">
-            {COMMON_QUICK_PROMPTS.map((example) => (
-              <button
-                key={example.label}
-                type="button"
-                onClick={() => setPrompt(example.prompt)}
-                className="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-black text-slate-600 shadow-sm transition hover:border-brand-blue hover:text-brand-blue focus:outline-none focus:ring-4 focus:ring-blue-100"
-              >
-                {example.label}
-              </button>
-            ))}
+        {isHome && hasStartedConversation ? null : (
+          <div className="border-b border-slate-100 bg-[#f8fbff] px-4 py-3">
+            <div className="mb-2 text-[11px] font-black text-slate-400">이렇게 물어보세요</div>
+            <div className="flex flex-wrap gap-2">
+              {COMMON_QUICK_PROMPTS.map((example) => (
+                <button
+                  key={example.label}
+                  type="button"
+                  onClick={() => setPrompt(example.prompt)}
+                  className="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-black text-slate-600 shadow-sm transition hover:border-brand-blue hover:text-brand-blue focus:outline-none focus:ring-4 focus:ring-blue-100"
+                >
+                  {example.label}
+                </button>
+              ))}
+            </div>
           </div>
-        </div>
+        )}
 
         <div
           data-testid="ai-chat-messages"
@@ -950,7 +953,7 @@ export function AiBuildAssistant({ surface = 'home', variant = 'floating' }: AiB
           aria-busy={isSending}
           className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-4"
         >
-          {session.messages.map((message) => (
+          {(isHome ? session.messages.filter((message) => message.id !== 'ai-intro') : session.messages).map((message) => (
             <ChatMessage
               key={message.id}
               message={message}
@@ -1052,15 +1055,7 @@ function HomeQuoteSummary({
   }
 
   if (!draft?.items.length) {
-    return (
-      <div data-testid="home-quote-summary" className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-3">
-        <div className="flex items-center justify-between gap-3">
-          <span className="text-xs font-black text-slate-700">현재 견적 · 0 / 8</span>
-          <span className="text-xs font-black text-brand-blue">0원</span>
-        </div>
-        <p className="mt-1.5 text-xs font-semibold text-slate-600">아직 담긴 부품이 없습니다</p>
-      </div>
-    );
+    return null;
   }
 
   const supportedCategories = new Set(['CPU', 'MOTHERBOARD', 'RAM', 'GPU', 'STORAGE', 'PSU', 'CASE', 'COOLER']);

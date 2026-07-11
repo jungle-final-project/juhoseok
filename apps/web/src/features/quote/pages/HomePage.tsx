@@ -6,7 +6,6 @@ import {
   Bot,
   Box,
   Boxes,
-  CheckCircle2,
   CircuitBoard,
   Cpu,
   Fan,
@@ -416,41 +415,33 @@ export function HomePage() {
       <AppHeader />
       <main id="main-content" className="modern-home-main mx-auto w-full max-w-[1320px] px-4 pb-20 pt-8 sm:px-6 lg:px-8 xl:px-0">
         <section className="modern-home-hero grid items-stretch gap-6 xl:grid-cols-[minmax(0,1fr)_420px]">
-          <div className="modern-home-intro flex min-h-[620px] flex-col justify-between rounded-xl border border-blue-100 bg-[#f7fbff] p-6 sm:p-8 lg:p-10">
-            <div>
-              <div className="inline-flex items-center gap-2 text-sm font-bold text-brand-blue">
-                <ShieldCheck size={18} aria-hidden="true" />
-                검증된 근거로 완성하는 스마트한 PC
-              </div>
-              <h1 className="mt-6 max-w-[18ch] text-3xl font-black leading-tight tracking-[-0.03em] text-commerce-ink sm:text-4xl">
-                AI 추천과 호환성 검증으로 믿을 수 있는 PC 견적을 만드세요
-              </h1>
-              <p className="mt-5 max-w-[58ch] text-base leading-7 text-slate-600">
-                예산과 용도를 편하게 말하면 실제 부품 데이터에서 조합을 찾고, 호환성·전력·규격·가격 근거를 함께 확인합니다.
-              </p>
-              <div className="mt-8 flex flex-col gap-3 sm:flex-row">
-                <button
-                  type="button"
-                  onClick={() => openAiAssistant({ placement: 'side' })}
-                  className="inline-flex min-h-12 items-center justify-center gap-2 rounded-lg bg-commerce-ink px-6 text-sm font-black text-white transition hover:bg-brand-blue focus:outline-none focus:ring-4 focus:ring-blue-100"
-                >
-                  <Bot size={18} aria-hidden="true" />
-                  AI로 견적 만들기
-                </button>
-                <Link
-                  to="/self-quote"
-                  className="inline-flex min-h-12 items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-6 text-sm font-black text-commerce-ink transition hover:border-commerce-ink focus:outline-none focus:ring-4 focus:ring-blue-100"
-                >
-                  직접 구성하기
-                  <ArrowRight size={17} aria-hidden="true" />
-                </Link>
-              </div>
+          <div className="modern-home-intro flex min-h-[620px] flex-col justify-center rounded-xl border border-blue-100 bg-[#f7fbff] p-6 sm:p-8 lg:p-10">
+            <div className="inline-flex items-center gap-2 text-sm font-bold text-brand-blue">
+              <ShieldCheck size={18} aria-hidden="true" />
+              검증된 근거로 완성하는 스마트한 PC
             </div>
-
-            <div className="modern-home-proof mt-12 grid gap-4 border-t border-blue-100 pt-6 sm:grid-cols-3">
-              <ProofItem title="실시간 가격 반영" body="국내 최저가 기준이 아닌 저장된 현재가를 명확히 표시합니다." />
-              <ProofItem title="호환성 자동 검증" body="문제가 있는 조합은 경고와 근거를 함께 보여줍니다." />
-              <ProofItem title="전문가 근거 제공" body="벤치마크와 공식 사양을 판단 근거로 연결합니다." />
+            <h1 className="mt-6 max-w-[18ch] text-3xl font-black leading-tight tracking-[-0.03em] text-commerce-ink sm:text-4xl">
+              AI 추천과 호환성 검증으로 믿을 수 있는 PC 견적을 만드세요
+            </h1>
+            <p className="mt-5 max-w-[58ch] text-base leading-7 text-slate-600">
+              예산과 용도를 편하게 말하면 실제 부품 데이터에서 조합을 찾고, 호환성·전력·규격·가격 근거를 함께 확인합니다.
+            </p>
+            <div className="mt-8 flex flex-col gap-3 sm:flex-row">
+              <button
+                type="button"
+                onClick={() => openAiAssistant({ placement: 'side' })}
+                className="inline-flex min-h-12 items-center justify-center gap-2 rounded-lg bg-commerce-ink px-6 text-sm font-black text-white transition hover:bg-brand-blue focus:outline-none focus:ring-4 focus:ring-blue-100"
+              >
+                <Bot size={18} aria-hidden="true" />
+                AI로 견적 만들기
+              </button>
+              <Link
+                to="/self-quote"
+                className="inline-flex min-h-12 items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-6 text-sm font-black text-commerce-ink transition hover:border-commerce-ink focus:outline-none focus:ring-4 focus:ring-blue-100"
+              >
+                직접 구성하기
+                <ArrowRight size={17} aria-hidden="true" />
+              </Link>
             </div>
           </div>
 
@@ -736,18 +727,6 @@ function HomeAiFlowChoiceDialog({
   );
 }
 
-function ProofItem({ title, body }: { title: string; body: string }) {
-  return (
-    <div className="flex gap-3">
-      <CheckCircle2 size={18} className="mt-0.5 shrink-0 text-brand-blue" aria-hidden="true" />
-      <div>
-        <div className="text-sm font-black text-commerce-ink">{title}</div>
-        <p className="mt-1 text-sm leading-6 text-slate-600">{body}</p>
-      </div>
-    </div>
-  );
-}
-
 function CategoryRail() {
   return (
     <nav aria-label="PC 부품 카테고리" className="modern-home-category-rail mt-6 overflow-x-auto rounded-xl border border-commerce-line bg-white">
@@ -875,7 +854,7 @@ function EvidenceSection() {
     <section className="modern-home-evidence mt-16 rounded-xl border border-commerce-line bg-[#f8fbff] px-5 py-6 sm:px-8" aria-labelledby="home-evidence-title">
       <div className="grid gap-6 lg:grid-cols-[minmax(220px,0.8fr)_minmax(0,2.2fr)] lg:items-center">
         <div>
-          <div className="text-sm font-bold text-brand-blue">BuildGraph 검증 원칙</div>
+          <div className="text-sm font-bold text-brand-blue">다짜줘의 검증 원칙</div>
           <h2 id="home-evidence-title" className="mt-2 text-xl font-black text-commerce-ink">추천 결과보다 근거를 먼저 봅니다</h2>
           <p className="mt-3 text-sm leading-6 text-slate-600">정확한 성능이나 최저가를 보장하지 않고, 현재 확인 가능한 데이터와 주의점을 함께 제공합니다.</p>
         </div>
