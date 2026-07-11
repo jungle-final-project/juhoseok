@@ -1377,10 +1377,6 @@ body.fp-viewing-popular-parts .home-fullpage-shell .fullpage-wrapper {
 }
 
 /* Modern home — option 1: editorial validation workspace with a persistent AI assistant. */
-.modern-home-screen {
-  background: #f6f7f9;
-}
-
 .modern-home-main {
   font-kerning: normal;
 }

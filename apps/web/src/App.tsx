@@ -61,7 +61,7 @@ function GlobalSupportChatWidget() {
 
 function GlobalAiBuildAssistant() {
   const { pathname } = useLocation();
-  if (pathname === '/' || pathname === '/login' || pathname === '/signup' || pathname.startsWith('/admin') || pathname === '/self-quote') {
+  if (pathname === '/login' || pathname === '/signup' || pathname.startsWith('/admin') || pathname === '/self-quote') {
     return null;
   }
   return <AiBuildAssistant surface="home" />;

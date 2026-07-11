@@ -263,6 +263,14 @@ export function AiBuildAssistant({ surface = 'home', variant = 'floating' }: AiB
   }, [closeAssistantPanel, closeHomeDialog, isDesktopAssistant, isHome, isHomeDesktop, rememberHomeTrigger]);
 
   useEffect(() => {
+    if (isEmbedded || isHome || placement !== 'side' || !open) return;
+    const frameId = window.requestAnimationFrame(() => {
+      homeInputRef.current?.focus();
+    });
+    return () => window.cancelAnimationFrame(frameId);
+  }, [isEmbedded, isHome, open, placement]);
+
+  useEffect(() => {
     if (!isHome || isHomeDesktop || !open) return undefined;
 
     const frameId = window.requestAnimationFrame(() => {
@@ -993,7 +1001,7 @@ export function AiBuildAssistant({ surface = 'home', variant = 'floating' }: AiB
           <label className="sr-only" htmlFor="ai-build-chat-input">AI 챗봇에게 PC 사양 질문</label>
           <div className="flex gap-2 rounded-full border border-slate-200 bg-slate-50 p-1.5 shadow-inner focus-within:border-brand-blue focus-within:ring-4 focus-within:ring-blue-100">
             <input
-              ref={isHome ? homeInputRef : undefined}
+              ref={homeInputRef}
               id="ai-build-chat-input"
               aria-label="AI 챗봇에게 PC 사양 질문"
               value={prompt}

@@ -47,12 +47,12 @@ import {
   type AiRecommendedBuild,
   type PartCategory
 } from '../aiSelection';
-import { AiBuildAssistant } from '../components/AiBuildAssistant';
 import { HomeAiBuildPreview } from '../components/HomeAiBuildPreview';
 import {
   HomeFeaturedBuildPreview,
   type HomeFeaturedBuildPreviewItem
 } from '../components/HomeFeaturedBuildPreview';
+import { HomeQuickStartPanel } from '../components/HomeQuickStartPanel';
 import { resolveBuildGraph } from '../quoteApi';
 
 type CategoryItem = {
@@ -446,7 +446,7 @@ export function HomePage() {
           </div>
 
           <div className="order-first min-w-0 sm:order-none xl:w-[420px]">
-            <AiBuildAssistant surface="home" variant="home" />
+            <HomeQuickStartPanel />
           </div>
         </section>
 

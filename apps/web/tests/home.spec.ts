@@ -302,14 +302,15 @@ async function moveHomeFullPageDown(page: Page) {
 }
 
 async function openDesktopAiAssistant(page: Page) {
-  await expect(page.getByTestId('ai-chatbot-launcher')).toHaveCount(0);
+  await page.getByRole('main').getByRole('button', { name: 'AI로 견적 만들기' }).click();
   const chatbotPanel = page.getByTestId('ai-chatbot-panel');
   await expect(chatbotPanel).toBeVisible();
   await expect(chatbotPanel).toHaveCSS('width', '420px');
+  // 사이드 패널이 열리면 본문이 가려지지 않도록 화면 우측 여백을 예약한다.
   await expect.poll(async () => {
     const shellMarginRight = await page.locator('.screen-shell').evaluate((element) => window.getComputedStyle(element).marginRight);
     return Number.parseFloat(shellMarginRight);
-  }).toBeLessThan(1);
+  }).toBeGreaterThanOrEqual(420);
 }
 
 function budgetBuilds(budgetWon: number, appliedPartCategories: PartCategory[] = []) {
@@ -931,7 +932,6 @@ test('chatbot uses build-chat API and updates latest home AI recommendations', a
   await openHomeAsUser(page);
   const main = page.getByRole('main');
 
-  await expect(page.getByTestId('ai-chatbot-panel')).toHaveCount(1);
   await openDesktopAiAssistant(page);
   const chatbotPanel = page.getByTestId('ai-chatbot-panel');
   const chatbotInput = page.getByRole('textbox', { name: 'AI 챗봇에게 PC 사양 질문' });
@@ -1030,17 +1030,16 @@ test('chatbot uses build-chat API and updates latest home AI recommendations', a
   await expect(main.getByTestId('home-ai-recommendations')).not.toContainText('200만원 균형형');
 });
 
-test('keeps the desktop home assistant inline when a global close event fires', async ({ page }) => {
+test('closes the home AI assistant panel when a global close event fires', async ({ page }) => {
   await openHomeAsUser(page);
-  await expect(page.getByTestId('ai-chatbot-panel')).toHaveCount(1);
+  await expect(page.getByTestId('ai-chatbot-panel')).toHaveCount(0);
 
   await openDesktopAiAssistant(page);
   await page.evaluate(() => {
     window.dispatchEvent(new Event('buildgraph.aiAssistant.close'));
   });
 
-  await expect(page.getByTestId('ai-chatbot-panel')).toBeVisible();
-  await expect(page.getByTestId('ai-chatbot-launcher')).toHaveCount(0);
+  await expect(page.getByTestId('ai-chatbot-panel')).toHaveCount(0);
   await expect.poll(async () => {
     const shellMarginRight = await page.locator('.screen-shell').evaluate((element) => window.getComputedStyle(element).marginRight);
     return Number.parseFloat(shellMarginRight);
@@ -2079,17 +2078,16 @@ test('keeps the unified home usable on mobile width', async ({ page }) => {
   const main = page.getByRole('main');
 
   await expect(main.getByRole('heading', { name: 'AI 추천과 호환성 검증으로 믿을 수 있는 PC 견적을 만드세요' })).toBeVisible();
-  await expect(page.getByTestId('home-ai-chat-compact')).toBeVisible();
-  const compactBounds = await page.getByTestId('home-ai-chat-compact').boundingBox();
-  expect(compactBounds?.y).toBeLessThan(844);
+  await expect(page.getByTestId('home-quick-start-panel')).toBeVisible();
+  const quickStartBounds = await page.getByTestId('home-quick-start-panel').boundingBox();
+  expect(quickStartBounds?.y).toBeLessThan(844);
   await expect(page.getByTestId('ai-chatbot-panel')).toHaveCount(0);
-  await page.getByRole('textbox', { name: 'AI 챗봇에게 PC 사양 질문' }).fill('200만원 PC 추천');
-  await page.getByRole('button', { name: '질문 보내기' }).click();
-  await expect(page.getByTestId('ai-chatbot-panel')).toBeVisible();
-  await expect(page.getByTestId('ai-chatbot-panel')).toHaveAttribute('role', 'dialog');
+  await page.getByTestId('home-quick-start-panel').getByRole('button', { name: /게임용/ }).click();
+  await expect(page.getByTestId('ai-chatbot-modal')).toBeVisible();
+  await expect(page.getByTestId('ai-chatbot-modal')).toHaveAttribute('role', 'dialog');
   await expect(main.getByTestId('build-dependency-graph')).toHaveCount(0);
-  await page.getByRole('button', { name: 'AI 견적 챗봇 닫기' }).click();
-  await expect(page.getByTestId('ai-chatbot-panel')).toHaveCount(0);
+  await page.getByTestId('ai-chat-close-button').click();
+  await expect(page.getByTestId('ai-chatbot-modal')).toHaveCount(0);
   await main.getByTestId('home-ai-preview-card-server-2000000-balanced-base').click();
   await expect(main.getByTestId('build-dependency-graph')).toContainText('AI 추천 관계도');
   await main.getByTestId('build-dependency-graph').getByRole('button', { name: '관계 안내 닫기' }).click();
@@ -2126,7 +2124,8 @@ test('fetches the quote draft once and hides the empty home summary', async ({ p
 
   await openHomeAsUser(page);
 
-  await expect(page.getByTestId('home-quote-summary')).toHaveCount(0);
+  await expect(page.getByTestId('home-quote-summary-panel')).toHaveCount(0);
+  await expect(page.getByTestId('home-quick-start-panel').getByRole('button', { name: /게임용/ })).toBeVisible();
   await expect.poll(() => draftGetCount).toBeGreaterThan(0);
   expect(draftGetCount).toBe(1);
 });
@@ -2168,7 +2167,7 @@ test('summarizes a partial draft and its highest-priority warning', async ({ pag
 
   await openHomeAsUser(page);
 
-  const summary = page.getByTestId('home-quote-summary');
+  const summary = page.getByTestId('home-quote-summary-panel');
   await expect(summary).toContainText('3 / 8');
   await expect(summary).toContainText('1,570,000원');
   await expect(summary).toContainText('주의 확인');
@@ -2218,7 +2217,7 @@ test('shows a blocking validation state for a complete draft', async ({ page }) 
 
   await openHomeAsUser(page);
 
-  const summary = page.getByTestId('home-quote-summary');
+  const summary = page.getByTestId('home-quote-summary-panel');
   await expect(summary).toContainText('8 / 8');
   await expect(summary).toContainText('적용 불가');
   await expect(summary).toContainText('케이스 장착 불가');
