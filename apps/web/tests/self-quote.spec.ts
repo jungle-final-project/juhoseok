@@ -676,7 +676,11 @@ test('toggles the slot board across 배치도/실장도/3D views and persists th
   await isometricRadio.click();
   await expect(isometricRadio).toHaveAttribute('aria-checked', 'true');
   await expect(board).toHaveAttribute('data-visual-mode', 'isometric');
-  await expect(page.getByTestId('slot-board-motherboard-art')).toBeVisible();
+  // 씬 재구성 후 보드는 장착된 MOTHERBOARD 부품 아트(실사 PNG)가 담당한다.
+  await expect(page.getByTestId('iso-part-MOTHERBOARD').locator('.iso-part-img')).toHaveAttribute(
+    'src',
+    '/slot-board/backgrounds/generated/motherboard-isometric-transparent.png'
+  );
   await expect(page.getByRole('switch', { name: '보드 정보 표시' })).toBeVisible();
   const isometricToggleBox = await isometricRadio.boundingBox();
   if (!isometricToggleBox) {
@@ -4229,7 +4233,8 @@ test('returns to the product detail page after login from its redirect', async (
   await expect(page).toHaveURL('/parts/part-gpu-detail-test');
   await expect(page.getByRole('heading', { name: '상세 담기 RTX 테스트' })).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem('buildgraph.refreshToken'))).toBe('demo-refresh-user');
-  await expect(page.getByText('로그인됨 · user@example.com · 사용자')).toBeVisible();
+  await expect(page.getByLabel('Demo User 계정')).toBeVisible();
+  await expect(page.getByRole('button', { name: '로그아웃' })).toBeVisible();
 
   expect(savedToDraft).toBe(false);
 });
